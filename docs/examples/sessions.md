@@ -122,7 +122,7 @@ stream.Send(ctx, "Refactor the authentication module.")
 // Claude modifies files...
 
 // Later, revert to state before a specific message
-stream.RewindFiles(ctx, userMessageUUID)
+stream.RewindFiles(ctx, userMessageUUID, nil)
 ```
 
 This restores all files Claude modified to their state at that point.

@@ -358,7 +358,7 @@ stream, _ := client.Stream(ctx)
 // ... conversation happens, files get modified ...
 
 // Rewind files to state at specific message
-stream.RewindFiles(ctx, userMessageUUID)
+stream.RewindFiles(ctx, userMessageUUID, nil)
 ```
 
 ## Error Handling

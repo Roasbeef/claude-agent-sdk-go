@@ -931,6 +931,40 @@ func TestSubprocessTransportConnectArguments(t *testing.T) {
 	assert.Contains(t, runner.StartArgs, "--verbose")
 }
 
+// TestSubprocessTransportFileCheckpointingEnv checks EnableFileCheckpointing
+// reaches the CLI as CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING, the only
+// switch it reads for SDK sessions, and wins over a value in Options.Env.
+func TestSubprocessTransportFileCheckpointingEnv(t *testing.T) {
+	const key = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"
+	lastValue := func(env []string) (string, bool) {
+		value, found := "", false
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, key+"="); ok {
+				value, found = v, true
+			}
+		}
+		return value, found
+	}
+
+	for _, enable := range []bool{false, true} {
+		runner := NewMockSubprocessRunner()
+		transport := NewSubprocessTransportWithRunner(runner, &Options{
+			EnableFileCheckpointing: enable,
+			Env:                     map[string]string{key: "false"},
+		})
+		require.NoError(t, transport.Connect(context.Background()))
+
+		got, found := lastValue(runner.StartEnv)
+		require.True(t, found)
+		if enable {
+			assert.Equal(t, "true", got)
+		} else {
+			assert.Equal(t, "false", got, "an unset option leaves Options.Env alone")
+		}
+		require.NoError(t, transport.Close())
+	}
+}
+
 func TestSubprocessTransportExtraArgs(t *testing.T) {
 	tests := []struct {
 		name      string
