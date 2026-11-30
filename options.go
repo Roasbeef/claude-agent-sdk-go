@@ -353,7 +353,13 @@ type Options struct {
 	// MaxTurns is the maximum conversation turns.
 	MaxTurns *int
 
-	// EnableFileCheckpointing enables file change tracking for rewinding.
+	// EnableFileCheckpointing enables file change tracking for rewinding,
+	// which Stream.RewindFiles needs. It sets
+	// CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING for the CLI, as the TS SDK
+	// does. An administrator's managed fileCheckpointingEnabled false, or
+	// CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING in the environment, keeps it
+	// off. Left false, it does not unset a
+	// CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING the process inherits.
 	EnableFileCheckpointing bool
 
 	// IncludePartialMessages includes partial message events in stream.
@@ -4884,6 +4890,7 @@ func WithMaxTurns(turns int) Option {
 }
 
 // WithEnableFileCheckpointing enables file change tracking for rewinding.
+// See Options.EnableFileCheckpointing.
 func WithEnableFileCheckpointing(enable bool) Option {
 	return func(o *Options) {
 		o.EnableFileCheckpointing = enable

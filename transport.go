@@ -165,6 +165,7 @@ func (t *SubprocessTransport) SetStderrLogger(w io.Writer) {
 // - ANTHROPIC_API_KEY: API authentication
 // - CLAUDE_CODE_ENTRYPOINT: "sdk-go"
 // - CLAUDE_AGENT_SDK_VERSION: SDK version
+// - CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: if EnableFileCheckpointing is set
 func (t *SubprocessTransport) Connect(ctx context.Context) error {
 	if t.closed.Load() {
 		return &ErrTransportClosed{}
@@ -527,6 +528,12 @@ func (t *SubprocessTransport) Connect(ctx context.Context) error {
 		"CLAUDE_CODE_ENTRYPOINT=sdk-go",
 		"CLAUDE_AGENT_SDK_VERSION=0.1.0",
 	)
+	// The CLI has no flag for SDK file checkpointing; it reads only this
+	// variable, as sdk.mjs sets it. It goes after Options.Env so a stray
+	// value there cannot switch it off.
+	if t.options.EnableFileCheckpointing {
+		env = append(env, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true")
+	}
 
 	// Set custom config directory for isolation if specified.
 	if t.options.ConfigDir != "" {
