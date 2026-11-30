@@ -2524,6 +2524,10 @@ func TestIntegrationEnableFileCheckpointing(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfNoCLI(t)
 
+	// The CLI inherits this process's environment, so pin both switches.
+	t.Setenv("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "")
+	t.Setenv("CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING", "")
+
 	rewind := func(enable bool) *RewindFilesResult {
 		opts := append(isolatedClientOptions(t),
 			WithEnableFileCheckpointing(enable),
