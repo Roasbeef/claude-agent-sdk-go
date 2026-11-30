@@ -955,6 +955,87 @@ func TestIntegrationPostToolUseClassifierContext(t *testing.T) {
 	t.Skip("not directly assertable from CLI: classifierContext only affects auto-mode permission classifier decisions, which are not surfaced on the SDK transport")
 }
 
+// TestIntegrationPreSkillShellCommandHook loads a plugin skill whose text
+// runs a shell command and invokes it as a slash command. The callback must
+// see the command and the skill's name before the command runs, and its deny
+// must keep the command from running (sdk.d.ts v0.3.332 L2959). The skill
+// expands before any model call, so this needs no working credentials.
+func TestIntegrationPreSkillShellCommandHook(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfNoCLI(t)
+	skipIfCLIOlderThan(t, "2.1.332")
+
+	const pluginName = "daedalus-pssc-probe"
+	pluginDir := writeProbePlugin(t, pluginName)
+	skillDir := filepath.Join(pluginDir, "skills", "shell-probe")
+	wd := t.TempDir()
+	require.NoError(t, os.MkdirAll(skillDir, 0o755))
+	// The CLI refuses a skill's shell command before the hook runs unless
+	// allowed-tools covers it, and a path outside the working directory
+	// fails that check, so the marker is relative.
+	require.NoError(t, os.WriteFile(
+		filepath.Join(skillDir, "SKILL.md"),
+		[]byte("---\nname: shell-probe\ndescription: Integration probe "+
+			"skill.\nallowed-tools: Bash(touch:*)\n---\n"+
+			"Output: !`touch pssc-ran`\n"), 0o644))
+
+	var (
+		mu  sync.Mutex
+		got []PreSkillShellCommandInput
+	)
+	callback := func(ctx context.Context, input HookInput) (HookResult, error) {
+		if in, ok := input.(PreSkillShellCommandInput); ok {
+			mu.Lock()
+			got = append(got, in)
+			mu.Unlock()
+		}
+		return HookResult{
+			Continue:                 true,
+			PermissionDecision:       HookPermissionDeny,
+			PermissionDecisionReason: "integration probe",
+		}, nil
+	}
+
+	opts := append(isolatedClientOptions(t),
+		WithPlugins([]PluginConfig{{Type: PluginTypeLocal, Path: pluginDir}}),
+		WithCwd(wd),
+		WithMaxTurns(1),
+		WithHooks(map[HookType][]HookConfig{
+			HookTypePreSkillShellCommand: {{Callback: callback}},
+		}),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	stream, err := client.Stream(ctx)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	require.NoError(t, stream.Send(ctx, "/"+pluginName+":shell-probe"))
+	for msg := range stream.Messages() {
+		if _, ok := msg.(ResultMessage); ok {
+			break
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, got, 1, "the PreSkillShellCommand callback never fired")
+	in := got[0]
+	assert.Equal(t, "Bash", in.ToolName)
+	assert.Equal(t, "touch pssc-ran", in.ToolInput.Command)
+	assert.Contains(t, in.CommandName, "shell-probe")
+	assert.Equal(t, "plugin", in.CommandSource)
+	assert.Equal(t, "user", in.InvokedBy)
+	assert.NotEmpty(t, in.ToolUseID)
+	assert.NoFileExists(t, filepath.Join(wd, "pssc-ran"),
+		"the deny must keep the skill's command from running")
+}
+
 func TestIntegrationStopHookBackgroundTasks(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfNoCLI(t)

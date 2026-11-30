@@ -658,6 +658,19 @@ func (p *Protocol) handleHookCallback(ctx context.Context, req ControlRequest) S
 			Final:         getBool(inputData, "final"),
 			Delta:         getString(inputData, "delta"),
 		}
+	case HookTypePreSkillShellCommand:
+		toolInput, _ := inputData["tool_input"].(map[string]interface{})
+		input = PreSkillShellCommandInput{
+			BaseHookInput: base,
+			ToolName:      getString(inputData, "tool_name"),
+			ToolInput: PreSkillShellCommandToolInput{
+				Command: getString(toolInput, "command"),
+			},
+			ToolUseID:     getString(inputData, "tool_use_id"),
+			CommandName:   getString(inputData, "command_name"),
+			CommandSource: getString(inputData, "command_source"),
+			InvokedBy:     getString(inputData, "invoked_by"),
+		}
 	case HookTypePreToolUse:
 		input = PreToolUseInput{
 			BaseHookInput: base,
@@ -1225,6 +1238,19 @@ func (p *Protocol) handleSDKHookCallback(ctx context.Context, req SDKControlRequ
 			Index:         getInt(hookInput, "index"),
 			Final:         getBool(hookInput, "final"),
 			Delta:         getString(hookInput, "delta"),
+		}
+	case "PreSkillShellCommand":
+		toolInput, _ := hookInput["tool_input"].(map[string]interface{})
+		input = PreSkillShellCommandInput{
+			BaseHookInput: base,
+			ToolName:      getString(hookInput, "tool_name"),
+			ToolInput: PreSkillShellCommandToolInput{
+				Command: getString(toolInput, "command"),
+			},
+			ToolUseID:     getString(hookInput, "tool_use_id"),
+			CommandName:   getString(hookInput, "command_name"),
+			CommandSource: getString(hookInput, "command_source"),
+			InvokedBy:     getString(hookInput, "invoked_by"),
 		}
 	case "PreToolUse":
 		input = PreToolUseInput{
@@ -2127,10 +2153,12 @@ func isAdditionalContextHook(hookType string) bool {
 
 // isPermissionDecisionHook returns true for hook events whose
 // hookSpecificOutput accepts permissionDecision: PreToolUse (sdk.d.ts
-// v0.3.251 L2500) and PreModelSwitch (L2487).
+// v0.3.251 L2500), PreModelSwitch (L2487) and PreSkillShellCommand
+// (v0.3.332 L2986).
 func isPermissionDecisionHook(hookType string) bool {
 	switch hookType {
-	case string(HookTypePreToolUse), string(HookTypePreModelSwitch):
+	case string(HookTypePreToolUse), string(HookTypePreModelSwitch),
+		string(HookTypePreSkillShellCommand):
 		return true
 	default:
 		return false
