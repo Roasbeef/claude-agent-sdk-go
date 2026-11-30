@@ -6535,6 +6535,30 @@ func TestIntegrationAllowedProvidersRefusesStartup(t *testing.T) {
 	assert.Equal(t, StartupFailureProviderNotAllowed, result.StartupFailureReason)
 }
 
+// TestIntegrationStartupFailureSideloadFlagsDisabled sets disableSideloadFlags
+// in managed settings and launches with an --mcp-config server of its own,
+// which the CLI refuses with sideload_flags_disabled (sdk.d.ts v0.3.332
+// L6717). The refusal writes its result frame only under
+// CLAUDE_CODE_STARTUP_FAILURE_RESULTS, and it runs the CLI directly to get
+// past #289.
+func TestIntegrationStartupFailureSideloadFlagsDisabled(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.331")
+
+	configDir := filepath.Join(t.TempDir(), ".claude")
+	require.NoError(t, os.MkdirAll(configDir, 0o755))
+
+	res := startupFailureResult(t, configDir, "\n",
+		[]string{"CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1"},
+		`--managed-settings={"disableSideloadFlags":true}`,
+		`--mcp-config={"mcpServers":{"sideload":{"type":"stdio","command":"true"}}}`,
+	)
+	require.NotNil(t, res, "no result frame")
+	assert.Equal(t, StartupFailureSideloadFlagsDisabled, res.StartupFailureReason)
+	require.NotEmpty(t, res.Errors)
+	assert.Contains(t, res.Errors[0], "disableSideloadFlags")
+}
+
 // TestIntegrationSettingsHookOnFailureBlock registers a PreToolUse command
 // hook that always exits 1 with onFailure "block" and checks the Bash call it
 // guards is refused. Without the key an exit 1 is a non-blocking failure and

@@ -455,6 +455,24 @@ func TestSettingsManagedOrgFieldsJSON(t *testing.T) {
 	})
 }
 
+func TestSettingsDownloadsMirrorURLJSON(t *testing.T) {
+	const mirror = "https://claude.fedstart.com/claude-downloads"
+	data, err := json.Marshal(Settings{DownloadsMirrorURL: mirror})
+	require.NoError(t, err)
+
+	var got map[string]interface{}
+	require.NoError(t, json.Unmarshal(data, &got))
+	assert.Equal(t, mirror, got["downloadsMirrorUrl"])
+
+	var out Settings
+	require.NoError(t, json.Unmarshal(data, &out))
+	assert.Equal(t, mirror, out.DownloadsMirrorURL)
+
+	data, err = json.Marshal(Settings{})
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "downloadsMirrorUrl")
+}
+
 func TestSettingsRequiredVersionsJSON(t *testing.T) {
 	in := Settings{
 		RequiredMinimumVersion: "0.3.168",

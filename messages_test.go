@@ -6236,6 +6236,23 @@ func TestResultStartupFailureReasonOrgConfig(t *testing.T) {
 	}
 }
 
+// TestResultStartupFailureReasonSideloadFlags covers sideload_flags_disabled
+// (sdk.d.ts v0.3.332 L6719).
+func TestResultStartupFailureReasonSideloadFlags(t *testing.T) {
+	raw := []byte(`{"type":"result","subtype":"error_during_execution",` +
+		`"session_id":"s","uuid":"u","is_error":true,` +
+		`"startup_failure_reason":"sideload_flags_disabled",` +
+		`"errors":["--mcp-config is disabled by your organization's managed settings (disableSideloadFlags)."],` +
+		`"duration_ms":0,"num_turns":0,"total_cost_usd":0}`)
+
+	msg, err := ParseMessage(raw)
+	require.NoError(t, err)
+	res, ok := msg.(ResultMessage)
+	require.True(t, ok)
+	assert.Equal(t, StartupFailureSideloadFlagsDisabled, res.StartupFailureReason)
+	require.Len(t, res.Errors, 1)
+}
+
 // TestResultCredentialExpiresAt covers credential_expires_at, which v0.3.319
 // adds to both success and error results (sdk.d.ts L6081, L6206).
 func TestResultCredentialExpiresAt(t *testing.T) {
