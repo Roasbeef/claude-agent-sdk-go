@@ -3101,6 +3101,11 @@ const (
 	// HookTypeFileChanged fires when a watched file changes.
 	HookTypeFileChanged HookType = "FileChanged"
 
+	// HookTypePreSkillShellCommand fires before a shell command embedded in
+	// a skill or slash command's text (the !`cmd` form) runs as that text
+	// loads. A permissionDecision other than allow keeps it from running.
+	HookTypePreSkillShellCommand HookType = "PreSkillShellCommand"
+
 	// HookTypeElicitation fires when an MCP server requests elicitation.
 	HookTypeElicitation HookType = "Elicitation"
 
@@ -3261,6 +3266,43 @@ func (MessageDisplayInput) HookType() HookType { return HookTypeMessageDisplay }
 
 // Base implements HookInput.
 func (i MessageDisplayInput) Base() BaseHookInput { return i.BaseHookInput }
+
+// PreSkillShellCommandInput contains data for PreSkillShellCommand hooks.
+// Mirrors PreSkillShellCommandHookInput in sdk.d.ts v0.3.332 L2959.
+type PreSkillShellCommandInput struct {
+	BaseHookInput
+	// ToolName is the shell tool that runs the command: Bash or PowerShell.
+	ToolName string `json:"tool_name"`
+	// ToolInput holds the command the shell tool would run.
+	ToolInput PreSkillShellCommandToolInput `json:"tool_input"`
+	// ToolUseID identifies this command. It names no tool call in the
+	// transcript.
+	ToolUseID string `json:"tool_use_id"`
+	// CommandName is the skill or slash command whose text holds the shell
+	// command.
+	CommandName string `json:"command_name"`
+	// CommandSource is where that skill or command was loaded from, for
+	// example "projectSettings". Empty when the CLI does not say.
+	CommandSource string `json:"command_source,omitempty"`
+	// InvokedBy says who started the load: "user" (typed, or sent by an SDK
+	// host), "claude" (the Skill tool, or a turn Claude scheduled), or
+	// "other" (a subagent's preload, a channel message, or not known).
+	InvokedBy string `json:"invoked_by"`
+}
+
+// PreSkillShellCommandToolInput is PreSkillShellCommandInput's tool_input.
+type PreSkillShellCommandToolInput struct {
+	// Command is the command as it would run, with arguments filled in.
+	Command string `json:"command"`
+}
+
+// HookType implements HookInput.
+func (PreSkillShellCommandInput) HookType() HookType {
+	return HookTypePreSkillShellCommand
+}
+
+// Base implements HookInput.
+func (i PreSkillShellCommandInput) Base() BaseHookInput { return i.BaseHookInput }
 
 // PreToolUseInput contains data for PreToolUse hooks.
 type PreToolUseInput struct {
@@ -4198,8 +4240,9 @@ type HookResult struct {
 	ClassifierContext string
 
 	// PermissionDecision lets a pre-phase hook rule on the action it is
-	// gating. Honored on PreToolUse (sdk.d.ts v0.3.251 L2500) and
-	// PreModelSwitch (L2487); silently dropped elsewhere. Empty string omits
+	// gating. Honored on PreToolUse (sdk.d.ts v0.3.251 L2500),
+	// PreModelSwitch (L2487) and PreSkillShellCommand (v0.3.332 L2981);
+	// silently dropped elsewhere. Empty string omits
 	// the field on the wire. Composes with an explicit HookSpecificOutput
 	// map the same way AdditionalContext does: the typed value overwrites
 	// permissionDecision and leaves the caller's other keys alone.
@@ -4207,6 +4250,9 @@ type HookResult struct {
 	// Note the value sets differ. PreToolUse takes all four constants;
 	// PreModelSwitch takes allow, deny and ask only, and there is no
 	// deferred model switch to hand off to.
+	// On PreSkillShellCommand, allow adds nothing (the command runs unless
+	// some hook refuses it) and deny, ask and defer all keep it from
+	// running.
 	PermissionDecision HookPermissionDecision
 
 	// PermissionDecisionReason is the human-readable justification shown

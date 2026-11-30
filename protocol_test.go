@@ -5242,6 +5242,86 @@ func TestHandleSDKHookCallback_PostModelSwitchInput(t *testing.T) {
 	assert.Equal(t, "restored after resume", hso["additionalContext"])
 }
 
+// TestHookCallback_PreSkillShellCommandInput covers the PreSkillShellCommand
+// event (TS SDK v0.3.332) on both hook-callback builders, which are separate
+// field-mapping switches, and the deny that keeps the command from running.
+func TestHookCallback_PreSkillShellCommandInput(t *testing.T) {
+	fields := map[string]interface{}{
+		"tool_name":      "Bash",
+		"tool_input":     map[string]interface{}{"command": "git log -1"},
+		"tool_use_id":    "u1:inner:preamble-0",
+		"command_name":   "release-notes",
+		"command_source": "projectSettings",
+		"invoked_by":     "claude",
+	}
+	callback := func(ctx context.Context, input HookInput) (HookResult, error) {
+		in, ok := input.(PreSkillShellCommandInput)
+		require.True(t, ok)
+		assert.Equal(t, HookTypePreSkillShellCommand, in.HookType())
+		assert.Equal(t, "Bash", in.ToolName)
+		assert.Equal(t, "git log -1", in.ToolInput.Command)
+		assert.Equal(t, "u1:inner:preamble-0", in.ToolUseID)
+		assert.Equal(t, "release-notes", in.CommandName)
+		assert.Equal(t, "projectSettings", in.CommandSource)
+		assert.Equal(t, "claude", in.InvokedBy)
+		return HookResult{
+			Continue:                 true,
+			PermissionDecision:       HookPermissionDeny,
+			PermissionDecisionReason: "no git in skills",
+		}, nil
+	}
+	assertDeny := func(t *testing.T, resp map[string]interface{}) {
+		t.Helper()
+		hso, ok := resp["hookSpecificOutput"].(map[string]interface{})
+		require.True(t, ok, "the deny must ride hookSpecificOutput")
+		assert.Equal(t, "PreSkillShellCommand", hso["hookEventName"])
+		assert.Equal(t, "deny", hso["permissionDecision"])
+		assert.Equal(t, "no git in skills", hso["permissionDecisionReason"])
+	}
+	withEvent := func(key string) map[string]interface{} {
+		m := map[string]interface{}{key: "PreSkillShellCommand"}
+		for k, v := range fields {
+			m[k] = v
+		}
+		return m
+	}
+
+	t.Run("legacy path", func(t *testing.T) {
+		runner := NewMockSubprocessRunner()
+		opts := NewOptions()
+		protocol := NewProtocol(NewSubprocessTransportWithRunner(runner, opts), opts)
+		protocol.hookCallbacks["h"] = callback
+
+		resp := protocol.handleHookCallback(context.Background(), ControlRequest{
+			RequestID: "r",
+			Payload: map[string]interface{}{
+				"callback_id": "h",
+				"input":       withEvent("hook_event"),
+			},
+		})
+		require.Equal(t, "success", resp.Response.Subtype)
+		assertDeny(t, resp.Response.Response)
+	})
+
+	t.Run("SDK path", func(t *testing.T) {
+		runner := NewMockSubprocessRunner()
+		opts := NewOptions()
+		protocol := NewProtocol(NewSubprocessTransportWithRunner(runner, opts), opts)
+		protocol.hookCallbacks["h"] = callback
+
+		resp := protocol.handleSDKHookCallback(context.Background(), SDKControlRequest{
+			RequestID: "r",
+			Request: SDKControlRequestBody{
+				Subtype:    "hook_callback",
+				CallbackID: "h",
+				Input:      withEvent("hook_event_name"),
+			},
+		})
+		require.Equal(t, "success", resp.Response.Subtype)
+		assertDeny(t, resp.Response.Response)
+	})
+}
+
 func TestBuildHookResponse_PermissionDecision(t *testing.T) {
 	t.Run("emitted on PreToolUse", func(t *testing.T) {
 		resp := buildHookResponse("PreToolUse", HookResult{

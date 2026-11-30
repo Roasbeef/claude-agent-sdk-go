@@ -7386,3 +7386,78 @@ func TestIntegrationSettingsParityV0_3_330(t *testing.T) {
 	assert.Equal(t, "mcp_tool", matchers[0].Hooks[0].Type)
 	assert.Equal(t, SettingsHookOnFailureBlock, matchers[0].Hooks[0].OnFailure)
 }
+
+// TestIntegrationPreSkillShellCommandHook loads a plugin skill whose text
+// runs a shell command and invokes it as a slash command. The callback must
+// see the command and the skill's name before the command runs (sdk.d.ts
+// v0.3.332 L2959). The skill expands before any model call, so this needs no
+// working credentials.
+func TestIntegrationPreSkillShellCommandHook(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfNoCLI(t)
+	skipIfCLIOlderThan(t, "2.1.332")
+
+	const pluginName = "daedalus-pssc-probe"
+	pluginDir := writeProbePlugin(t, pluginName)
+	skillDir := filepath.Join(pluginDir, "skills", "shell-probe")
+	require.NoError(t, os.MkdirAll(skillDir, 0o755))
+	// The CLI refuses a skill's shell command before the hook runs unless
+	// allowed-tools covers it.
+	require.NoError(t, os.WriteFile(
+		filepath.Join(skillDir, "SKILL.md"),
+		[]byte("---\nname: shell-probe\ndescription: Integration probe "+
+			"skill.\nallowed-tools: Bash(echo:*)\n---\n"+
+			"Output: !`echo pssc-probe`\n"), 0o644))
+
+	var (
+		mu  sync.Mutex
+		got []PreSkillShellCommandInput
+	)
+	callback := func(ctx context.Context, input HookInput) (HookResult, error) {
+		if in, ok := input.(PreSkillShellCommandInput); ok {
+			mu.Lock()
+			got = append(got, in)
+			mu.Unlock()
+		}
+		return HookResult{
+			Continue:                 true,
+			PermissionDecision:       HookPermissionDeny,
+			PermissionDecisionReason: "integration probe",
+		}, nil
+	}
+
+	opts := append(isolatedClientOptions(t),
+		WithPlugins([]PluginConfig{{Type: PluginTypeLocal, Path: pluginDir}}),
+		WithMaxTurns(1),
+		WithHooks(map[HookType][]HookConfig{
+			HookTypePreSkillShellCommand: {{Callback: callback}},
+		}),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	stream, err := client.Stream(ctx)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	require.NoError(t, stream.Send(ctx, "/"+pluginName+":shell-probe"))
+	for msg := range stream.Messages() {
+		if _, ok := msg.(ResultMessage); ok {
+			break
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, got, 1, "the PreSkillShellCommand callback never fired")
+	in := got[0]
+	assert.Equal(t, "Bash", in.ToolName)
+	assert.Equal(t, "echo pssc-probe", in.ToolInput.Command)
+	assert.Contains(t, in.CommandName, "shell-probe")
+	assert.Equal(t, "user", in.InvokedBy)
+	assert.NotEmpty(t, in.ToolUseID)
+}
