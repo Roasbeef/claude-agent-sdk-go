@@ -2733,6 +2733,17 @@ const (
 	PermissionModeDontAsk PermissionMode = "dontAsk"
 )
 
+// known reports whether m is one of the PermissionMode values above.
+func (m PermissionMode) known() bool {
+	switch m {
+	case PermissionModeDefault, PermissionModePlan, PermissionModeAcceptEdits,
+		PermissionModeBypassAll, PermissionModeAuto, PermissionModeDontAsk:
+		return true
+	default:
+		return false
+	}
+}
+
 // PermissionPrompts says who answers permission prompts for a session.
 //
 // This is orthogonal to PermissionMode, which is easy to miss because
