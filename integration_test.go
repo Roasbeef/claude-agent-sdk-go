@@ -6491,43 +6491,27 @@ func TestIntegrationAllowedProvidersRefusesStartup(t *testing.T) {
 }
 
 // TestIntegrationStartupFailureSideloadFlagsDisabled sets disableSideloadFlags
-// in managed settings and launches with an MCP server of its own, which the
-// CLI refuses with sideload_flags_disabled (sdk.d.ts v0.3.332 L6717). The
-// refusal writes its result frame only under
-// CLAUDE_CODE_STARTUP_FAILURE_RESULTS.
+// in managed settings and launches with an --mcp-config server of its own,
+// which the CLI refuses with sideload_flags_disabled (sdk.d.ts v0.3.332
+// L6717). The refusal writes its result frame only under
+// CLAUDE_CODE_STARTUP_FAILURE_RESULTS, and it runs the CLI directly to get
+// past #289.
 func TestIntegrationStartupFailureSideloadFlagsDisabled(t *testing.T) {
 	skipIfNoToken(t)
-	skipIfNoCLI(t)
 	skipIfCLIOlderThan(t, "2.1.331")
 
-	opts := append(isolatedClientOptions(t),
-		WithManagedSettings(Settings{DisableSideloadFlags: boolPtr(true)}),
-		WithMCPServers(map[string]MCPServerConfig{
-			"sideload": {Type: "stdio", Command: "true"},
-		}),
-		WithEnv(map[string]string{"CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1"}),
-		WithMaxTurns(1),
-		WithStderr(func(data string) { t.Logf("CLI stderr: %s", data) }),
+	configDir := filepath.Join(t.TempDir(), ".claude")
+	require.NoError(t, os.MkdirAll(configDir, 0o755))
+
+	res := startupFailureResult(t, configDir, "\n",
+		[]string{"CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1"},
+		`--managed-settings={"disableSideloadFlags":true}`,
+		`--mcp-config={"mcpServers":{"sideload":{"type":"stdio","command":"true"}}}`,
 	)
-	client, err := NewClient(opts...)
-	require.NoError(t, err)
-	defer client.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	var result *ResultMessage
-	for msg := range client.Query(ctx, "say ok") {
-		if m, ok := msg.(ResultMessage); ok {
-			result = &m
-		}
-	}
-
-	if result == nil {
-		t.Skip("startup-failure result frame not surfaced by the client (#289)")
-	}
-	assert.Equal(t, StartupFailureSideloadFlagsDisabled, result.StartupFailureReason)
-	assert.NotEmpty(t, result.Errors)
+	require.NotNil(t, res, "no result frame")
+	assert.Equal(t, StartupFailureSideloadFlagsDisabled, res.StartupFailureReason)
+	require.NotEmpty(t, res.Errors)
+	assert.Contains(t, res.Errors[0], "disableSideloadFlags")
 }
 
 // TestIntegrationSettingsHookOnFailureBlock registers a PreToolUse command

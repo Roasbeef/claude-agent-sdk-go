@@ -667,9 +667,11 @@ type Settings struct {
 	// spelling and would run unrestricted. Mirrors sdk.d.ts v0.3.233 L6468.
 	AllowedMarketplaces []SettingsMarketplaceSource `json:"allowedMarketplaces,omitempty"`
 	// DisableSideloadFlags, when true and set in managed settings, rejects the
-	// --plugin-dir, --plugin-url, --agents, and non-sdk --mcp-config CLI flags
-	// at startup, closing the CLI-flag bypass of strictKnownMarketplaces.
-	// Honored only from managed settings. Mirrors sdk.d.ts v0.3.195 L5712.
+	// --plugin-dir, --plugin-dir-no-mcp, --plugin-url, --agents, and non-sdk
+	// --mcp-config CLI flags, and plugins sent in the initialize request, at
+	// startup, closing the CLI-flag bypass of strictKnownMarketplaces. Since
+	// CLI 2.1.331 the refusal carries StartupFailureSideloadFlagsDisabled. Honored only from managed settings. Mirrors sdk.d.ts v0.3.195
+	// L5712.
 	DisableSideloadFlags *bool `json:"disableSideloadFlags,omitempty"`
 	// DisableCommandPluginSources gates the "command" plugin source, whose
 	// plugin directory is produced by running a marketplace-declared command on

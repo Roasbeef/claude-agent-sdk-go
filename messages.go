@@ -901,10 +901,10 @@ const (
 
 	// StartupFailureSideloadFlagsDisabled means managed settings set
 	// disableSideloadFlags and the launch named plugins, agents or MCP
-	// servers of its own, such as through Options.Plugins or
-	// Options.MCPServers. The fix is to drop them or have an administrator
-	// approve their source; a launch without them is not refused (sdk.d.ts
-	// v0.3.332 L6717).
+	// servers of its own: Options.Plugins, Options.Agents, or
+	// Options.MCPServers under the default argv delivery. The fix is to drop
+	// them or have an administrator approve their source; a launch without
+	// them is not refused (sdk.d.ts v0.3.332 L6717).
 	StartupFailureSideloadFlagsDisabled StartupFailureReason = "sideload_flags_disabled"
 )
 
