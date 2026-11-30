@@ -3269,6 +3269,9 @@ func (i MessageDisplayInput) Base() BaseHookInput { return i.BaseHookInput }
 
 // PreSkillShellCommandInput contains data for PreSkillShellCommand hooks.
 // Mirrors PreSkillShellCommandHookInput in sdk.d.ts v0.3.332 L2959.
+// HookResult.Modify has no effect on this event: the CLI never applies an
+// updatedInput here, and any value keeps the command from running
+// (sdk.d.ts L2995).
 type PreSkillShellCommandInput struct {
 	BaseHookInput
 	// ToolName is the shell tool that runs the command: Bash or PowerShell.
@@ -3282,7 +3285,7 @@ type PreSkillShellCommandInput struct {
 	// command.
 	CommandName string `json:"command_name"`
 	// CommandSource is where that skill or command was loaded from, for
-	// example "projectSettings". Empty when the CLI does not say.
+	// example "plugin" or "projectSettings". Empty when the CLI does not say.
 	CommandSource string `json:"command_source,omitempty"`
 	// InvokedBy says who started the load: "user" (typed, or sent by an SDK
 	// host), "claude" (the Skill tool, or a turn Claude scheduled), or
@@ -4241,18 +4244,17 @@ type HookResult struct {
 
 	// PermissionDecision lets a pre-phase hook rule on the action it is
 	// gating. Honored on PreToolUse (sdk.d.ts v0.3.251 L2500),
-	// PreModelSwitch (L2487) and PreSkillShellCommand (v0.3.332 L2981);
-	// silently dropped elsewhere. Empty string omits
-	// the field on the wire. Composes with an explicit HookSpecificOutput
-	// map the same way AdditionalContext does: the typed value overwrites
-	// permissionDecision and leaves the caller's other keys alone.
+	// PreModelSwitch (L2487) and PreSkillShellCommand (v0.3.332 L2986);
+	// silently dropped elsewhere. Empty string omits the field on the wire.
+	// Composes with an explicit HookSpecificOutput map the same way
+	// AdditionalContext does: the typed value overwrites permissionDecision
+	// and leaves the caller's other keys alone.
 	//
 	// Note the value sets differ. PreToolUse takes all four constants;
 	// PreModelSwitch takes allow, deny and ask only, and there is no
-	// deferred model switch to hand off to.
-	// On PreSkillShellCommand, allow adds nothing (the command runs unless
-	// some hook refuses it) and deny, ask and defer all keep it from
-	// running.
+	// deferred model switch to hand off to. On PreSkillShellCommand, allow
+	// adds nothing (the command runs unless some hook refuses it) and deny,
+	// ask and defer all keep it from running.
 	PermissionDecision HookPermissionDecision
 
 	// PermissionDecisionReason is the human-readable justification shown

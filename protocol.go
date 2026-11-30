@@ -2154,7 +2154,7 @@ func isAdditionalContextHook(hookType string) bool {
 // isPermissionDecisionHook returns true for hook events whose
 // hookSpecificOutput accepts permissionDecision: PreToolUse (sdk.d.ts
 // v0.3.251 L2500), PreModelSwitch (L2487) and PreSkillShellCommand
-// (v0.3.332 L2981).
+// (v0.3.332 L2986).
 func isPermissionDecisionHook(hookType string) bool {
 	switch hookType {
 	case string(HookTypePreToolUse), string(HookTypePreModelSwitch),
