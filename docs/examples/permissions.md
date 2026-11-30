@@ -186,6 +186,21 @@ stream.SetPermissionMode(ctx, goclaude.PermissionModeAcceptEdits)
 stream.Send(ctx, "Go ahead and implement that.")
 ```
 
+The mode the CLI puts in force is not always the one asked for. To record
+what is actually in effect, use `SetPermissionModeWithResult`:
+
+```go
+res, err := stream.SetPermissionModeWithResult(ctx, goclaude.PermissionModeAuto)
+if err != nil {
+    // A refused mode is an *ErrControlRequest; its Code says why, such
+    // as "bypass_not_launched".
+    return err
+}
+if res.Mode != "" {
+    current = res.Mode
+}
+```
+
 ## Sandbox Settings
 
 Configure sandbox behavior for command execution through the `sandbox` block
