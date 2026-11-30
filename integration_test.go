@@ -2509,10 +2509,51 @@ func TestIntegrationStreamFileAndRuntime(t *testing.T) {
 	})
 
 	t.Run("deferred_runtime_methods", func(t *testing.T) {
-		t.Skip("not triggerable from CLI yet: RewindFiles needs file " +
-			"checkpointing setup, ReloadPlugins needs a plugin fixture, " +
+		t.Skip("not triggerable from CLI yet: RewindFiles of a real " +
+			"checkpoint needs a model turn that edits a file, ReloadPlugins needs a plugin fixture, " +
 			"and StopTask needs a running task identifier")
 	})
+}
+
+// TestIntegrationEnableFileCheckpointing checks WithEnableFileCheckpointing
+// turns file rewinding on in the CLI. Until it set
+// CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING the option reached nothing, and a
+// rewind answered "File rewinding is not enabled." A dry run against an
+// unknown message tells the two apart without a model turn.
+func TestIntegrationEnableFileCheckpointing(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfNoCLI(t)
+
+	rewind := func(enable bool) *RewindFilesResult {
+		opts := append(isolatedClientOptions(t),
+			WithEnableFileCheckpointing(enable),
+		)
+		client, err := NewClient(opts...)
+		require.NoError(t, err)
+		defer client.Close()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+
+		stream, err := client.Stream(ctx)
+		require.NoError(t, err)
+		defer stream.Close()
+
+		res, err := stream.RewindFiles(ctx,
+			"00000000-0000-0000-0000-000000000000",
+			&RewindFilesOptions{DryRun: true})
+		require.NoError(t, err)
+		require.NotNil(t, res)
+		return res
+	}
+
+	off := rewind(false)
+	assert.False(t, off.CanRewind)
+	assert.Contains(t, off.Error, "not enabled")
+
+	on := rewind(true)
+	assert.False(t, on.CanRewind, "the message has no checkpoint")
+	assert.NotContains(t, on.Error, "not enabled")
 }
 
 func TestIntegrationBackgroundTasks(t *testing.T) {

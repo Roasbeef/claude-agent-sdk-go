@@ -353,7 +353,9 @@ type Options struct {
 	// MaxTurns is the maximum conversation turns.
 	MaxTurns *int
 
-	// EnableFileCheckpointing enables file change tracking for rewinding.
+	// EnableFileCheckpointing enables file change tracking for rewinding,
+	// which Stream.RewindFiles needs. An administrator's managed
+	// fileCheckpointingEnabled false keeps it off.
 	EnableFileCheckpointing bool
 
 	// IncludePartialMessages includes partial message events in stream.
