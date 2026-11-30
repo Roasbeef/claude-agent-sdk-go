@@ -6375,6 +6375,46 @@ func TestIntegrationAllowedProvidersRefusesStartup(t *testing.T) {
 	assert.Equal(t, StartupFailureProviderNotAllowed, result.StartupFailureReason)
 }
 
+// TestIntegrationStartupFailureSideloadFlagsDisabled sets disableSideloadFlags
+// in managed settings and launches with an MCP server of its own, which the
+// CLI refuses with sideload_flags_disabled (sdk.d.ts v0.3.332 L6717). The
+// refusal writes its result frame only under
+// CLAUDE_CODE_STARTUP_FAILURE_RESULTS.
+func TestIntegrationStartupFailureSideloadFlagsDisabled(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfNoCLI(t)
+	skipIfCLIOlderThan(t, "2.1.331")
+
+	opts := append(isolatedClientOptions(t),
+		WithManagedSettings(Settings{DisableSideloadFlags: boolPtr(true)}),
+		WithMCPServers(map[string]MCPServerConfig{
+			"sideload": {Type: "stdio", Command: "true"},
+		}),
+		WithEnv(map[string]string{"CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1"}),
+		WithMaxTurns(1),
+		WithStderr(func(data string) { t.Logf("CLI stderr: %s", data) }),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	var result *ResultMessage
+	for msg := range client.Query(ctx, "say ok") {
+		if m, ok := msg.(ResultMessage); ok {
+			result = &m
+		}
+	}
+
+	if result == nil {
+		t.Skip("startup-failure result frame not surfaced by the client (#289)")
+	}
+	assert.Equal(t, StartupFailureSideloadFlagsDisabled, result.StartupFailureReason)
+	assert.NotEmpty(t, result.Errors)
+}
+
 // TestIntegrationSettingsHookOnFailureBlock registers a PreToolUse command
 // hook that always exits 1 with onFailure "block" and checks the Bash call it
 // guards is refused. Without the key an exit 1 is a non-blocking failure and

@@ -354,6 +354,7 @@ type Options struct {
 	MaxTurns *int
 
 	// EnableFileCheckpointing enables file change tracking for rewinding.
+	// An administrator's managed fileCheckpointingEnabled false keeps it off.
 	EnableFileCheckpointing bool
 
 	// IncludePartialMessages includes partial message events in stream.
@@ -832,13 +833,22 @@ type Settings struct {
 	// RequiredMinimumVersion prevents startup below the managed minimum version. Honored only from managed (policy) settings. Mirrors sdk.d.ts v0.3.168 L5488.
 	RequiredMinimumVersion string `json:"requiredMinimumVersion,omitempty"`
 	// RequiredMaximumVersion prevents startup above the managed maximum version. Honored only from managed (policy) settings. Mirrors sdk.d.ts v0.3.168 L5492.
-	RequiredMaximumVersion string                  `json:"requiredMaximumVersion,omitempty"`
-	PlansDirectory         string                  `json:"plansDirectory,omitempty"`
-	TUI                    string                  `json:"tui,omitempty"`
-	Voice                  *SettingsVoice          `json:"voice,omitempty"`
-	ChannelsEnabled        *bool                   `json:"channelsEnabled,omitempty"`
-	AllowedChannelPlugins  []SettingsChannelPlugin `json:"allowedChannelPlugins,omitempty"`
-	PrefersReducedMotion   *bool                   `json:"prefersReducedMotion,omitempty"`
+	RequiredMaximumVersion string `json:"requiredMaximumVersion,omitempty"`
+	// DownloadsMirrorURL is the Anthropic-run mirror native installs download
+	// Claude Code releases from (claude install, claude update and
+	// auto-updates) instead of https://downloads.claude.ai. It must be exactly
+	// https://claude.fedstart.com/claude-downloads (Claude for Government);
+	// any other value stops installs and updates with an error. With it set,
+	// CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC no longer turns auto-updates
+	// off. Read only from managed (policy) settings (sdk.d.ts v0.3.332
+	// L10110).
+	DownloadsMirrorURL    string                  `json:"downloadsMirrorUrl,omitempty"`
+	PlansDirectory        string                  `json:"plansDirectory,omitempty"`
+	TUI                   string                  `json:"tui,omitempty"`
+	Voice                 *SettingsVoice          `json:"voice,omitempty"`
+	ChannelsEnabled       *bool                   `json:"channelsEnabled,omitempty"`
+	AllowedChannelPlugins []SettingsChannelPlugin `json:"allowedChannelPlugins,omitempty"`
+	PrefersReducedMotion  *bool                   `json:"prefersReducedMotion,omitempty"`
 	// TimeFormat is the clock format for times shown in the UI. It is a
 	// preset or a strftime pattern, not a closed enum: any value containing
 	// "%" is taken as a pattern (other unrecognized values read as
@@ -895,8 +905,12 @@ type Settings struct {
 	// continues the task automatically when one stops the session. When off,
 	// the limit dialog offers the wait as a choice instead (sdk.d.ts v0.3.241
 	// L7670).
-	AutoContinueAtUsageLimit   *bool `json:"autoContinueAtUsageLimit,omitempty"`
-	AutoScrollEnabled          *bool `json:"autoScrollEnabled,omitempty"`
+	AutoContinueAtUsageLimit *bool `json:"autoContinueAtUsageLimit,omitempty"`
+	AutoScrollEnabled        *bool `json:"autoScrollEnabled,omitempty"`
+	// FileCheckpointingEnabled snapshots files before edits so /rewind can
+	// restore them. In a session an SDK starts, only an administrator's
+	// managed false applies: Options.EnableFileCheckpointing decides
+	// otherwise (sdk.d.ts v0.3.332 L10291).
 	FileCheckpointingEnabled   *bool `json:"fileCheckpointingEnabled,omitempty"`
 	ShowTurnDuration           *bool `json:"showTurnDuration,omitempty"`
 	ShowMessageTimestamps      *bool `json:"showMessageTimestamps,omitempty"`
@@ -947,16 +961,19 @@ type Settings struct {
 	WorkflowKeywordTriggerEnabled *bool `json:"workflowKeywordTriggerEnabled,omitempty"`
 	// DesktopMCPServersListScope, for the Claude desktop app only, says where
 	// AllowedMCPServers and DeniedMCPServers govern servers added in the app:
-	// "code" (default) applies the allow list in Code tab sessions and the
-	// Artifact pane, "all" applies both lists in every tab, "off" stops the
-	// allow list governing them. DeniedMCPServers applies in Code tab
-	// sessions and the Artifact pane under every value, and in every tab
-	// under "all"; servers sent to SSH hosts are not governed by either list.
-	// Any other value counts as "all", and where sources merge "off" counts
-	// as "all". Read only from managed settings. The CLI reads nothing from
-	// it, but set alone in a higher managed source it makes that source lead
-	// and the ones beneath it are skipped, so write it only beside the list
-	// it scopes (sdk.d.ts v0.3.330 L8112).
+	// "code" (default) applies the allow list in local Code tab sessions and
+	// the Artifact pane; "all" does the same and also applies both lists to
+	// servers in the app's config file, in every tab and when the app sends
+	// them to an SSH host; "off" stops the allow list governing them.
+	// DeniedMCPServers applies in local Code tab sessions and the Artifact
+	// pane under every value. Servers the app sends to SSH hosts are governed
+	// by these lists, and by StrictPluginOnlyCustomization for MCP, only
+	// under "all", and not by older versions of the app. Any other value
+	// counts as "all", and where sources merge "off" counts as "all". Read
+	// only from managed settings. The CLI reads nothing from it, but set
+	// alone in a higher managed source it makes that source lead and the
+	// ones beneath it are skipped, so write it only beside the list it
+	// scopes (sdk.d.ts v0.3.332 L8241).
 	DesktopMCPServersListScope string `json:"desktopMcpServersListScope,omitempty"`
 	// AllowAllClaudeAiMcps lets claude.ai cloud MCP connectors load alongside managed-mcp.json. Mirrors sdk.d.ts v0.3.150 L4411.
 	AllowAllClaudeAiMcps *bool `json:"allowAllClaudeAiMcps,omitempty"`

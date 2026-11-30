@@ -708,7 +708,8 @@ type ResultMessage struct {
 	PermissionDenials []PermissionDenial `json:"permission_denials,omitempty"` // Denied permissions
 
 	// QueuedTurnCount is how many user-initiated sends were still waiting in
-	// the command queue when this result was produced. Greater than zero
+	// the command queue (or, in a hosted remote session, held back before
+	// reaching it) when this result was produced. Greater than zero
 	// means at least one more turn and result follow without further input,
 	// barring cancellation — the signal that distinguishes "the run is done"
 	// from "more is inbound" for a host draining a queue.
@@ -721,7 +722,7 @@ type ResultMessage struct {
 	//
 	// Nil on fatal startup results, on surfaces with no command queue, and on
 	// CLIs that predate the field — none of which are the same as a queue
-	// that happens to be empty (sdk.d.ts v0.3.251 L4848).
+	// that happens to be empty (sdk.d.ts v0.3.332 L6412).
 	QueuedTurnCount  *int            `json:"queued_turn_count,omitempty"`
 	StructuredOutput interface{}     `json:"structured_output,omitempty"` // Structured output (if OutputFormat set)
 	StopReason       *string         `json:"stop_reason"`                 // Stop reason, explicitly null when absent
@@ -897,6 +898,14 @@ const (
 	// is refused while flags are parsed instead, with no result frame
 	// (sdk.d.ts v0.3.330 L6597).
 	StartupFailureInitializeFieldsNotDelivered StartupFailureReason = "initialize_fields_not_delivered"
+
+	// StartupFailureSideloadFlagsDisabled means managed settings set
+	// disableSideloadFlags and the launch named plugins, agents or MCP
+	// servers of its own, such as through Options.Plugins or
+	// Options.MCPServers. The fix is to drop them or have an administrator
+	// approve their source; a launch without them is not refused (sdk.d.ts
+	// v0.3.332 L6717).
+	StartupFailureSideloadFlagsDisabled StartupFailureReason = "sideload_flags_disabled"
 )
 
 // InvalidConfigFile names the config file behind a config_file_invalid
