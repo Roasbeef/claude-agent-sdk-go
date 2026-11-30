@@ -6,7 +6,8 @@ entirely.
 
 ## Hook Types
 
-The SDK supports twelve hook types that fire at different points:
+These are the most used hook types; the `HookType` constants in `options.go`
+list every one the SDK supports:
 
 | Hook | When It Fires |
 |------|---------------|
@@ -22,6 +23,7 @@ The SDK supports twelve hook types that fire at different points:
 | `PreCompact` | Before context compaction |
 | `Notification` | When Claude sends a notification |
 | `PermissionRequest` | When a permission check is requested |
+| `PreSkillShellCommand` | Before a shell command in a skill's text runs |
 
 ## Basic Usage
 
@@ -346,6 +348,44 @@ type PermissionRequestInput struct {
     ToolInput             json.RawMessage
     PermissionSuggestions []PermissionUpdate
 }
+```
+
+### PreSkillShellCommandInput
+
+Fires before a shell command embedded in a skill or slash command's text (the
+``!`cmd` `` form) runs as that text loads. The CLI refuses the command before
+this hook fires unless the skill's `allowed-tools` covers it.
+
+```go
+type PreSkillShellCommandInput struct {
+    BaseHookInput
+    ToolName      string // Bash or PowerShell
+    ToolInput     PreSkillShellCommandToolInput // ToolInput.Command
+    ToolUseID     string
+    CommandName   string // The skill or command holding the shell command
+    CommandSource string // e.g. "plugin", "projectSettings"
+    InvokedBy     string // "user", "claude" or "other"
+}
+```
+
+Example: keep skills from running anything but `git status`:
+
+```go
+goclaude.HookTypePreSkillShellCommand: {
+    {
+        Callback: func(ctx context.Context, input goclaude.HookInput) (goclaude.HookResult, error) {
+            in := input.(goclaude.PreSkillShellCommandInput)
+            if in.ToolInput.Command == "git status" {
+                return goclaude.HookResult{Continue: true}, nil
+            }
+            return goclaude.HookResult{
+                Continue:                 true,
+                PermissionDecision:       goclaude.HookPermissionDeny,
+                PermissionDecisionReason: "skills may only run git status",
+            }, nil
+        },
+    },
+},
 ```
 
 ## Modifying Behavior

@@ -12,7 +12,7 @@ stdin/stdout, giving you access to Claude's tool use, extended thinking,
 session management, and hook system.
 
 This repository tracks the official TypeScript Agent SDK surface through the
-v0.3.330 catchup work, using Go idioms where the API shape differs.
+v0.3.332 catchup work, using Go idioms where the API shape differs.
 
 ```mermaid
 flowchart TB
@@ -1222,6 +1222,45 @@ Deferred in v0.3.330:
 - `BUILTIN_TOOL_NAMES` (ProposeGoal became SetGoal): Go doesn't mirror the
   list.
 - `sdk-tools.d.ts` churn, the standing deferral.
+
+The v0.3.332 catchup (0.3.331 and 0.3.332) added:
+
+- The `PreSkillShellCommand` hook and `PreSkillShellCommandInput`. It fires
+  before a shell command in a skill or slash command's text (the
+  ``!`cmd` `` form) runs as that text loads. `HookResult.PermissionDecision`
+  of deny, ask or defer keeps the command from running. The CLI refuses
+  the command before the hook fires unless the skill's `allowed-tools`
+  covers it.
+- `Stream.SetPermissionModeWithResult`, which returns the permission mode
+  the CLI actually put in force (`SetPermissionModeResult.Mode`). It can
+  differ from the one asked for. `SetPermissionMode` keeps its signature.
+- `StartupFailureSideloadFlagsDisabled` and `Settings.DownloadsMirrorURL`,
+  plus reworded docs for file checkpointing, `desktopMcpServersListScope`
+  and `queued_turn_count`.
+
+Fixed along the way: `WithEnableFileCheckpointing` never reached the CLI.
+The CLI reads only `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`, so
+`RewindFiles` always answered "File rewinding is not enabled." The
+transport now sets it as the TS SDK does. Since v0.3.332 a user-level
+`fileCheckpointingEnabled` no longer applies in SDK sessions, which makes
+this option the only switch.
+
+PRs in this cycle (squash-merged): #349 PreSkillShellCommand, #350
+SetPermissionModeWithResult, #351 startup reason and settings, #353 file
+checkpointing, plus this docs refresh. Filed #352 to drop the
+`.cache/` and `scratch/` files tracked on main.
+
+Deferred in v0.3.332:
+
+- `mcp_call` `soft_error_result` (`mcp_call_soft_error_result_v1`): the
+  Go SDK has no `mcp_call`.
+- `resolveSettings` `registryPolicyFingerprint` /
+  `registryPolicyDifferedFromFingerprint`: alpha, Windows registry only,
+  and Go has no `resolveSettings`.
+- The internal `prompt_draft_activity` control request, absent from the
+  public sdk.d.ts.
+- browser-sdk (`fetchStream` removed, `processing_at`) and `sdk-tools.d.ts`
+  churn, the standing deferrals.
 
 ### Porting from the TypeScript SDK - Go-side differences
 
