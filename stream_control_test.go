@@ -252,6 +252,69 @@ func TestStreamSetPermissionModeSendsModeField(t *testing.T) {
 	assert.Equal(t, "acceptEdits", body["mode"])
 }
 
+func TestStreamSetPermissionModeWithResult(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload map[string]interface{}
+		want    PermissionMode
+	}{
+		{
+			name:    "mode asked for is echoed back",
+			payload: map[string]interface{}{"mode": "auto"},
+			want:    PermissionModeAuto,
+		},
+		{
+			name:    "mode in force differs from the one asked for",
+			payload: map[string]interface{}{"mode": "default"},
+			want:    PermissionModeDefault,
+		},
+		{
+			name:    "manual is the default mode",
+			payload: map[string]interface{}{"mode": "manual"},
+			want:    PermissionModeDefault,
+		},
+		{
+			name:    "unknown mode is not guessed at",
+			payload: map[string]interface{}{"mode": "yolo"},
+			want:    "",
+		},
+		{
+			name:    "non-string mode is not guessed at",
+			payload: map[string]interface{}{"mode": 3},
+			want:    "",
+		},
+		{
+			name:    "null mode is not guessed at",
+			payload: map[string]interface{}{"mode": nil},
+			want:    "",
+		},
+		{
+			name:    "no payload names no mode",
+			payload: map[string]interface{}{},
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stream, transport, _ := newStreamControlTest(
+				successSDKControlResponseWithPayload(tt.payload),
+			)
+
+			got, err := withResult(t, func(ctx context.Context) (SetPermissionModeResult, error) {
+				return stream.SetPermissionModeWithResult(ctx, PermissionModeAuto)
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.Mode)
+
+			_, generic := decodeWrittenSDKControlRequest(t, transport)
+			body := genericRequestBody(t, generic)
+			assert.Equal(t, "set_permission_mode", body["subtype"])
+			assert.Equal(t, "auto", body["mode"])
+		})
+	}
+}
+
 func TestStreamSetModelSendsModelField(t *testing.T) {
 	stream, transport, _ := newStreamControlTest(successSDKControlResponse)
 
@@ -539,6 +602,30 @@ func TestStreamControlRequestSurfacesError(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "invalid mode"))
+}
+
+// TestStreamSetPermissionModeWithResultRefused checks a refused mode returns
+// the zero result and the CLI's error_code.
+func TestStreamSetPermissionModeWithResultRefused(t *testing.T) {
+	stream, _, _ := newStreamControlTest(func(req SDKControlRequest) SDKControlResponse {
+		return SDKControlResponse{
+			Type: "control_response",
+			Response: SDKControlResponseBody{
+				Subtype:   "error",
+				RequestID: req.RequestID,
+				Error:     "Cannot set permission mode to bypassPermissions",
+				ErrorCode: "bypass_not_launched",
+			},
+		}
+	})
+
+	got, err := withResult(t, func(ctx context.Context) (SetPermissionModeResult, error) {
+		return stream.SetPermissionModeWithResult(ctx, PermissionModeBypassAll)
+	})
+	var ce *ErrControlRequest
+	require.ErrorAs(t, err, &ce)
+	assert.Equal(t, "bypass_not_launched", ce.Code)
+	assert.Empty(t, got.Mode)
 }
 
 // TestStreamControlRequestErrorCode checks that a control response's

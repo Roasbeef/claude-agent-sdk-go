@@ -852,13 +852,52 @@ func (s *Stream) interrupt(ctx context.Context, cancelQueued bool) (*InterruptRe
 }
 
 // SetPermissionMode dynamically changes the permission mode for this session.
-// It blocks until the CLI acknowledges the request or returns an error.
+// It blocks until the CLI acknowledges the request or returns an error. Use
+// SetPermissionModeWithResult to learn the mode the CLI actually put in force.
 func (s *Stream) SetPermissionMode(ctx context.Context, mode PermissionMode) error {
-	_, err := s.sendSDKControlRequest(ctx, SDKControlRequestBody{
+	_, err := s.SetPermissionModeWithResult(ctx, mode)
+	return err
+}
+
+// SetPermissionModeResult is the CLI's answer to set_permission_mode
+// (SDKControlSetPermissionModeResponse in sdk.d.ts v0.3.332 L5764).
+type SetPermissionModeResult struct {
+	// Mode is the permission mode now in effect, which is not always the one
+	// asked for: record Mode, not the argument. It is empty when the answer
+	// names no mode, or one outside the known PermissionMode values; the
+	// argument is then only a best guess.
+	Mode PermissionMode
+}
+
+// SetPermissionModeWithResult changes the permission mode for this session
+// and returns the mode the CLI put in force. A refused mode comes back as an
+// *ErrControlRequest (sdk.d.ts v0.3.332 L3240).
+func (s *Stream) SetPermissionModeWithResult(
+	ctx context.Context, mode PermissionMode,
+) (SetPermissionModeResult, error) {
+	resp, err := s.sendSDKControlRequest(ctx, SDKControlRequestBody{
 		Subtype: "set_permission_mode",
 		Mode:    string(mode),
 	})
-	return err
+	if err != nil {
+		return SetPermissionModeResult{}, err
+	}
+
+	got, _ := resp.Response.Response["mode"].(string)
+	return SetPermissionModeResult{Mode: effectivePermissionMode(got)}, nil
+}
+
+// effectivePermissionMode maps a set_permission_mode answer onto a known
+// PermissionMode the way the TS SDK does: some hosts name the default mode
+// "manual", and anything else unrecognized yields "".
+func effectivePermissionMode(mode string) PermissionMode {
+	if mode == "manual" {
+		return PermissionModeDefault
+	}
+	if m := PermissionMode(mode); m.known() {
+		return m
+	}
+	return ""
 }
 
 // SetModel dynamically changes the model for this session.
@@ -2070,15 +2109,7 @@ func validateOptions(opts *Options) error {
 	}
 
 	// Validate permission mode
-	validModes := map[PermissionMode]bool{
-		PermissionModeDefault:     true,
-		PermissionModePlan:        true,
-		PermissionModeAcceptEdits: true,
-		PermissionModeBypassAll:   true,
-		PermissionModeAuto:        true,
-		PermissionModeDontAsk:     true,
-	}
-	if opts.PermissionMode != "" && !validModes[opts.PermissionMode] {
+	if opts.PermissionMode != "" && !opts.PermissionMode.known() {
 		return &ErrInvalidConfiguration{
 			Field:  "PermissionMode",
 			Reason: fmt.Sprintf("invalid permission mode: %s", opts.PermissionMode),
