@@ -852,13 +852,48 @@ func (s *Stream) interrupt(ctx context.Context, cancelQueued bool) (*InterruptRe
 }
 
 // SetPermissionMode dynamically changes the permission mode for this session.
-// It blocks until the CLI acknowledges the request or returns an error.
+// It blocks until the CLI acknowledges the request or returns an error. Use
+// SetPermissionModeEffective to learn the mode the CLI actually put in force.
 func (s *Stream) SetPermissionMode(ctx context.Context, mode PermissionMode) error {
-	_, err := s.sendSDKControlRequest(ctx, SDKControlRequestBody{
+	_, err := s.SetPermissionModeEffective(ctx, mode)
+	return err
+}
+
+// SetPermissionModeEffective changes the permission mode for this session and
+// returns the mode now in effect, which is not always the one asked for:
+// record the returned mode, not the argument. It returns "" when the CLI's
+// answer names no mode, or one outside the known PermissionMode values; mode
+// is then only a best guess. A refused mode comes back as an error
+// (sdk.d.ts v0.3.332 L3240, L5764).
+func (s *Stream) SetPermissionModeEffective(
+	ctx context.Context, mode PermissionMode,
+) (PermissionMode, error) {
+	resp, err := s.sendSDKControlRequest(ctx, SDKControlRequestBody{
 		Subtype: "set_permission_mode",
 		Mode:    string(mode),
 	})
-	return err
+	if err != nil {
+		return "", err
+	}
+
+	got, _ := resp.Response.Response["mode"].(string)
+	return effectivePermissionMode(got), nil
+}
+
+// effectivePermissionMode maps a set_permission_mode answer onto a known
+// PermissionMode the way the TS SDK does: some hosts name the default mode
+// "manual", and anything else unrecognized yields "".
+func effectivePermissionMode(mode string) PermissionMode {
+	if mode == "manual" {
+		return PermissionModeDefault
+	}
+	switch m := PermissionMode(mode); m {
+	case PermissionModeDefault, PermissionModePlan, PermissionModeAcceptEdits,
+		PermissionModeBypassAll, PermissionModeAuto, PermissionModeDontAsk:
+		return m
+	default:
+		return ""
+	}
 }
 
 // SetModel dynamically changes the model for this session.

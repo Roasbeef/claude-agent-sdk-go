@@ -252,6 +252,54 @@ func TestStreamSetPermissionModeSendsModeField(t *testing.T) {
 	assert.Equal(t, "acceptEdits", body["mode"])
 }
 
+func TestStreamSetPermissionModeEffective(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload map[string]interface{}
+		want    PermissionMode
+	}{
+		{
+			name:    "mode in force differs from the one asked for",
+			payload: map[string]interface{}{"mode": "default"},
+			want:    PermissionModeDefault,
+		},
+		{
+			name:    "manual is the default mode",
+			payload: map[string]interface{}{"mode": "manual"},
+			want:    PermissionModeDefault,
+		},
+		{
+			name:    "unknown mode is not guessed at",
+			payload: map[string]interface{}{"mode": "yolo"},
+			want:    "",
+		},
+		{
+			name:    "no payload names no mode",
+			payload: map[string]interface{}{},
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stream, transport, _ := newStreamControlTest(
+				successSDKControlResponseWithPayload(tt.payload),
+			)
+
+			got, err := withResult(t, func(ctx context.Context) (PermissionMode, error) {
+				return stream.SetPermissionModeEffective(ctx, PermissionModeAuto)
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+
+			_, generic := decodeWrittenSDKControlRequest(t, transport)
+			body := genericRequestBody(t, generic)
+			assert.Equal(t, "set_permission_mode", body["subtype"])
+			assert.Equal(t, "auto", body["mode"])
+		})
+	}
+}
+
 func TestStreamSetModelSendsModelField(t *testing.T) {
 	stream, transport, _ := newStreamControlTest(successSDKControlResponse)
 

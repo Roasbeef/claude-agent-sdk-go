@@ -7386,3 +7386,35 @@ func TestIntegrationSettingsParityV0_3_330(t *testing.T) {
 	assert.Equal(t, "mcp_tool", matchers[0].Hooks[0].Type)
 	assert.Equal(t, SettingsHookOnFailureBlock, matchers[0].Hooks[0].OnFailure)
 }
+
+// TestIntegrationSetPermissionModeEffective checks the live CLI names the
+// mode it put in force, and that a refused mode is an error rather than a
+// silent no-op (sdk.d.ts v0.3.332 L3240).
+func TestIntegrationSetPermissionModeEffective(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfNoCLI(t)
+
+	client, err := NewClient(isolatedClientOptions(t)...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	stream, err := client.Stream(ctx)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	for _, mode := range []PermissionMode{
+		PermissionModePlan, PermissionModeAcceptEdits, PermissionModeDefault,
+	} {
+		got, err := stream.SetPermissionModeEffective(ctx, mode)
+		require.NoError(t, err, mode)
+		assert.Equal(t, mode, got)
+	}
+
+	// A session not launched with --dangerously-skip-permissions refuses
+	// bypassPermissions.
+	_, err = stream.SetPermissionModeEffective(ctx, PermissionModeBypassAll)
+	require.Error(t, err)
+}
