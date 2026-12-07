@@ -487,6 +487,11 @@ type UsageModelScopedWindow struct {
 	DisplayName string `json:"display_name"`
 	// Utilization is the percentage of the window used, or nil.
 	Utilization *float64 `json:"utilization"`
+	// UtilizationPrecise is the same percentage to one decimal, for
+	// display. Nil when not known. Use Utilization to tell whether the limit
+	// is reached: a blocked account can read just under 100 here (sdk.d.ts
+	// v0.3.337 L4801).
+	UtilizationPrecise *float64 `json:"utilization_precise,omitempty"`
 	// ResetsAt is the ISO 8601 timestamp when the window resets, or nil.
 	ResetsAt *string `json:"resets_at"`
 }
@@ -495,6 +500,11 @@ type UsageModelScopedWindow struct {
 type UsageRateLimitWindow struct {
 	// Utilization is the percentage of the window used, 0-100, or nil.
 	Utilization *float64 `json:"utilization"`
+	// UtilizationPrecise is the same percentage to one decimal, for
+	// display. Nil when not known. Use Utilization to tell whether the limit
+	// is reached: a blocked account can read just under 100 here (sdk.d.ts
+	// v0.3.337 L4801).
+	UtilizationPrecise *float64 `json:"utilization_precise,omitempty"`
 	// ResetsAt is the ISO 8601 timestamp when the window resets, or nil.
 	ResetsAt *string `json:"resets_at"`
 }

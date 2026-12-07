@@ -6540,6 +6540,28 @@ func TestIntegrationAllowedProvidersRefusesStartup(t *testing.T) {
 	assert.Equal(t, StartupFailureProviderNotAllowed, result.StartupFailureReason)
 }
 
+// TestIntegrationStartupFailureResumeTargetNotFound resumes a session id no
+// transcript has and expects resume_target_not_found (sdk.d.ts v0.3.337
+// L6864). CLI 2.1.337 writes this result with or without
+// CLAUDE_CODE_STARTUP_FAILURE_RESULTS, before any model call, so a fake key
+// covers it. It runs the CLI directly to get past #289.
+func TestIntegrationStartupFailureResumeTargetNotFound(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.337")
+
+	configDir := filepath.Join(t.TempDir(), ".claude")
+	require.NoError(t, os.MkdirAll(configDir, 0o755))
+
+	const missing = "4b7c1e2a-9f3d-4e5a-8b6c-1d2e3f4a5b6c"
+	res := startupFailureResult(t, configDir, "\n", nil, "--resume="+missing)
+	require.NotNil(t, res, "no result frame")
+	assert.True(t, res.IsError)
+	assert.Equal(t, StartupFailureResumeTargetNotFound,
+		res.StartupFailureReason)
+	require.NotEmpty(t, res.Errors)
+	assert.Contains(t, res.Errors[0], missing)
+}
+
 // TestIntegrationStartupFailureSideloadFlagsDisabled sets disableSideloadFlags
 // in managed settings and launches with an --mcp-config server of its own,
 // which the CLI refuses with sideload_flags_disabled (sdk.d.ts v0.3.332

@@ -906,6 +906,35 @@ const (
 	// them or have an administrator approve their source; a launch without
 	// them is not refused (sdk.d.ts v0.3.332 L6717).
 	StartupFailureSideloadFlagsDisabled StartupFailureReason = "sideload_flags_disabled"
+
+	// StartupFailureResumeTargetNotFound means Options.Resume named a session
+	// id or a transcript file and Claude Code found no single conversation
+	// to load for it: gone, out of reach for now (a home folder not yet
+	// mounted, a folder it cannot read), or stored twice. A retry finds the
+	// same unless that changes (sdk.d.ts v0.3.337 L6864).
+	StartupFailureResumeTargetNotFound StartupFailureReason = "resume_target_not_found"
+
+	// StartupFailureConsumerTermsReviewInTerminal means the account has not
+	// answered the updated Consumer Terms and a start without a terminal
+	// cannot ask. The person runs claude in a terminal to review them; a
+	// start after that is not refused.
+	StartupFailureConsumerTermsReviewInTerminal StartupFailureReason = "consumer_terms_review_in_terminal"
+
+	// StartupFailureConsumerTermsAcceptOnWeb is
+	// StartupFailureConsumerTermsReviewInTerminal for a sign-in that cannot
+	// save the answer from Claude Code: the person accepts the terms on
+	// claude.ai, at the URL in Errors.
+	StartupFailureConsumerTermsAcceptOnWeb StartupFailureReason = "consumer_terms_accept_on_web"
+
+	// StartupFailureOrgSigninEnded means the person's organization sign-in
+	// has ended and Claude Code removed it, and this start must load that
+	// organization's managed settings. A retry gets the same answer; the fix
+	// is a new sign-in, to that organization or, where the managed settings
+	// allow it, to the person's own account. Do not log the person out
+	// first: a logout deletes their own login, their saved MCP server logins
+	// and their plugin secrets. Every stream-json run writes this result,
+	// with or without CLAUDE_CODE_STARTUP_FAILURE_RESULTS.
+	StartupFailureOrgSigninEnded StartupFailureReason = "org_signin_ended"
 )
 
 // InvalidConfigFile names the config file behind a config_file_invalid
@@ -1466,8 +1495,12 @@ type ToolProgressMessage struct {
 	// SubagentRetry describes an in-flight subagent retry, when the progress
 	// frame marks a retry attempt. Nil otherwise (sdk.d.ts v0.3.215).
 	SubagentRetry *SubagentRetry `json:"subagent_retry,omitempty"`
-	UUID          string         `json:"uuid"`       // Message UUID
-	SessionID     string         `json:"session_id"` // Session ID
+	// Description is the running tool's own description of what it is
+	// doing, carried on Heartbeat frames when the tool gives one (sdk.d.ts
+	// v0.3.337 L7200).
+	Description string `json:"description,omitempty"`
+	UUID        string `json:"uuid"`       // Message UUID
+	SessionID   string `json:"session_id"` // Session ID
 }
 
 // SubagentRetry describes a subagent retry attempt reported on a
@@ -2141,8 +2174,7 @@ const (
 )
 
 // TaskEndReason is the machine-readable cause on TaskNotificationMessage.Reason,
-// set only when a task did not end through an ordinary completion, failure, or
-// stop.
+// set only when a resumed process closed the task.
 type TaskEndReason string
 
 const (
@@ -2150,6 +2182,13 @@ const (
 	// resumed process found the task orphaned; it always accompanies
 	// TaskNotificationStatusStopped.
 	TaskEndReasonWorkerRestart TaskEndReason = "worker_restart"
+
+	// TaskEndReasonUnfinishedAtResume means a resumed process found, in the
+	// transcript, a task with no record of its end, and closed it with
+	// TaskNotificationStatusStopped or TaskNotificationStatusFailed. The
+	// task may have stopped earlier with no record. Claude Code starts no
+	// turn for it (sdk.d.ts v0.3.337 L7012).
+	TaskEndReasonUnfinishedAtResume TaskEndReason = "unfinished_at_resume"
 )
 
 // TaskRunStatus is the running status carried in TaskUpdatePatch.Status.
@@ -2292,15 +2331,25 @@ type TaskNotificationMessage struct {
 	RunID     string                 `json:"run_id,omitempty"`
 	ToolUseID string                 `json:"tool_use_id,omitempty"` // Related tool use ID
 	Status    TaskNotificationStatus `json:"status"`                // Terminal status
-	// Reason is a machine-readable cause, set only when the task did not end
-	// through an ordinary completion, failure, or stop. TaskEndReasonWorkerRestart
-	// means the worker process restarted and the resumed process found the task
-	// orphaned (always with Status TaskNotificationStatusStopped). Absent
-	// otherwise and on CLIs that predate the field (sdk.d.ts v0.3.278 L5654).
-	Reason     TaskEndReason `json:"reason,omitempty"`
-	OutputFile string        `json:"output_file"`     // Output file path
-	Summary    string        `json:"summary"`         // Task summary
-	Usage      *TaskUsage    `json:"usage,omitempty"` // Resource consumption
+	// Reason is a machine-readable cause, set only when a resumed process
+	// closed the task; see the TaskEndReason constants. Absent otherwise and
+	// on CLIs that predate the field (sdk.d.ts v0.3.337 L7012).
+	Reason TaskEndReason `json:"reason,omitempty"`
+	// TaskType is the task's type, as on TaskStartedMessage. Set only with
+	// TaskEndReasonUnfinishedAtResume, where this process sent no
+	// task_started: "local_agent" or "local_workflow". Absent for a shell
+	// command or a Monitor (sdk.d.ts v0.3.337 L7018).
+	TaskType   string     `json:"task_type,omitempty"`
+	OutputFile string     `json:"output_file"`     // Output file path
+	Summary    string     `json:"summary"`         // Task summary
+	Usage      *TaskUsage `json:"usage,omitempty"` // Resource consumption
+	// DurationMS is how long a shell task's command ran, from its launch
+	// (foreground time included) until it exited or Claude Code stopped it.
+	// It can leave out time the computer slept. Nil on other task types,
+	// for a command that could not start, that another process started or
+	// that runs on another machine, and on CLIs that predate it (sdk.d.ts
+	// v0.3.337 L7034).
+	DurationMS *int64 `json:"duration_ms,omitempty"`
 	// ResourceLinks carries the resource_link content blocks of a
 	// backgrounded MCP task's final result — the files it returned by
 	// reference. A backgrounded task's tool_result is placeholder text and

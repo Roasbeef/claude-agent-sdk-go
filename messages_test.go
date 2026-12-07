@@ -6214,7 +6214,8 @@ func TestSystemMessageMCPServerSource(t *testing.T) {
 // TestResultStartupFailureReasonOrgConfig covers the StartupFailureReason
 // values added after v0.3.278: org_config_* (v0.3.296),
 // sandbox_required_unavailable (v0.3.316), and initialize_not_first /
-// config_file_invalid (v0.3.319).
+// config_file_invalid (v0.3.319), and resume_target_not_found, the two
+// consumer_terms_* values and org_signin_ended (v0.3.337).
 func TestResultStartupFailureReasonOrgConfig(t *testing.T) {
 	for _, reason := range []StartupFailureReason{
 		StartupFailureOrgConfigRequiredUnavailable,
@@ -6222,6 +6223,10 @@ func TestResultStartupFailureReasonOrgConfig(t *testing.T) {
 		StartupFailureSandboxRequiredUnavailable,
 		StartupFailureInitializeNotFirst,
 		StartupFailureConfigFileInvalid,
+		StartupFailureResumeTargetNotFound,
+		StartupFailureConsumerTermsReviewInTerminal,
+		StartupFailureConsumerTermsAcceptOnWeb,
+		StartupFailureOrgSigninEnded,
 	} {
 		raw := []byte(`{"type":"result","subtype":"error_during_execution",` +
 			`"session_id":"s","uuid":"u","is_error":true,` +
@@ -6964,4 +6969,45 @@ func TestSystemInitPluginErrorManagedLock(t *testing.T) {
 	assert.Equal(t, PluginManagedLock{PluginEnabled: false, Name: "lint"},
 		*sys.PluginErrors[1].ManagedLock)
 	assert.Nil(t, sys.PluginErrors[2].ManagedLock)
+}
+
+// TestTaskNotificationUnfinishedAtResume covers the v0.3.337 task_notification
+// additions: reason unfinished_at_resume with task_type, and a shell task's
+// duration_ms (sdk.d.ts L7012-L7034).
+func TestTaskNotificationUnfinishedAtResume(t *testing.T) {
+	msg, err := ParseMessage([]byte(`{"type":"system",` +
+		`"subtype":"task_notification","task_id":"a1","status":"failed",` +
+		`"reason":"unfinished_at_resume","task_type":"local_agent",` +
+		`"output_file":"","summary":"","session_id":"s","uuid":"u"}`))
+	require.NoError(t, err)
+	n, ok := msg.(TaskNotificationMessage)
+	require.True(t, ok)
+	assert.Equal(t, TaskEndReasonUnfinishedAtResume, n.Reason)
+	assert.Equal(t, "local_agent", n.TaskType)
+	assert.Nil(t, n.DurationMS)
+
+	msg, err = ParseMessage([]byte(`{"type":"system",` +
+		`"subtype":"task_notification","task_id":"b1","status":"completed",` +
+		`"output_file":"/tmp/b1.out","summary":"done","duration_ms":4210,` +
+		`"session_id":"s","uuid":"u"}`))
+	require.NoError(t, err)
+	n, ok = msg.(TaskNotificationMessage)
+	require.True(t, ok)
+	assert.Empty(t, n.Reason)
+	require.NotNil(t, n.DurationMS)
+	assert.EqualValues(t, 4210, *n.DurationMS)
+}
+
+// TestToolProgressHeartbeatDescription covers tool_progress description, which
+// CLI 2.1.337 sets on heartbeat frames (sdk.d.ts v0.3.337 L7200).
+func TestToolProgressHeartbeatDescription(t *testing.T) {
+	msg, err := ParseMessage([]byte(`{"type":"tool_progress",` +
+		`"tool_use_id":"t1","tool_name":"Bash","parent_tool_use_id":null,` +
+		`"elapsed_time_seconds":30,"heartbeat":true,` +
+		`"description":"Running the test suite","session_id":"s","uuid":"u"}`))
+	require.NoError(t, err)
+	p, ok := msg.(ToolProgressMessage)
+	require.True(t, ok)
+	assert.True(t, p.Heartbeat)
+	assert.Equal(t, "Running the test suite", p.Description)
 }
