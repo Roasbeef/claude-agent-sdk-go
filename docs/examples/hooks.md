@@ -24,6 +24,7 @@ list every one the SDK supports:
 | `Notification` | When Claude sends a notification |
 | `PermissionRequest` | When a permission check is requested |
 | `PreSkillShellCommand` | Before a shell command in a skill's text runs |
+| `Interrupt` | When an interrupt ends the main turn (output ignored) |
 
 ## Basic Usage
 
@@ -383,6 +384,35 @@ goclaude.HookTypePreSkillShellCommand: {
                 PermissionDecision:       goclaude.HookPermissionDeny,
                 PermissionDecisionReason: "skills may only run git status",
             }, nil
+        },
+    },
+},
+```
+
+### InterruptInput
+
+Fires once when an interrupt ends the main conversation's turn, except where
+the work goes on by itself or the CLI is exiting. The CLI ignores the hook's
+output, so use it to observe, not to steer.
+
+```go
+type InterruptInput struct {
+    BaseHookInput
+    Source InterruptSource // "user", "session" (another session's Claude) or "system"
+    Reason InterruptReason // "stop", "permission_denied", "rewind" or "other"
+    Via    InterruptVia    // "terminal", "client", or empty when unknown
+}
+```
+
+`Stream.Interrupt` arrives as `Source` user, `Reason` stop, `Via` client.
+
+```go
+goclaude.HookTypeInterrupt: {
+    {
+        Callback: func(ctx context.Context, input goclaude.HookInput) (goclaude.HookResult, error) {
+            in := input.(goclaude.InterruptInput)
+            log.Printf("turn interrupted by %s (%s)", in.Source, in.Reason)
+            return goclaude.HookResult{Continue: true}, nil
         },
     },
 },

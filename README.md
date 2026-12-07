@@ -12,7 +12,7 @@ stdin/stdout, giving you access to Claude's tool use, extended thinking,
 session management, and hook system.
 
 This repository tracks the official TypeScript Agent SDK surface through the
-v0.3.332 catchup work, using Go idioms where the API shape differs.
+v0.3.337 catchup work, using Go idioms where the API shape differs.
 
 ```mermaid
 flowchart TB
@@ -1261,6 +1261,54 @@ Deferred in v0.3.332:
   public sdk.d.ts.
 - browser-sdk (`fetchStream` removed, `processing_at`) and `sdk-tools.d.ts`
   churn, the standing deferrals.
+
+The v0.3.337 catchup (0.3.333 through 0.3.337) added:
+
+- The `Interrupt` hook and `InterruptInput`. It fires once when an
+  interrupt ends the main conversation's turn and says who stopped it
+  (`Source`), what ended it (`Reason`) and, where known, how the stop
+  arrived (`Via`). The CLI ignores its output. On CLI 2.1.337 it fires
+  only when the abort reaches the query loop: an interrupt during a
+  `UserPromptSubmit` hook does not fire it.
+- `PermissionClassificationConfig`, for an allow or deny the host decided
+  with nobody asked; `PermissionDenial.AutoModeUnchecked`; and
+  `MCPServerProvenance.BuiltIn`, set on tool hook inputs when Claude
+  Desktop or VS Code claims the server as its own.
+- Four `StartupFailureReason` values (`resume_target_not_found`, the two
+  `consumer_terms_*`, `org_signin_ended`); `TaskEndReasonUnfinishedAtResume`
+  with `TaskNotificationMessage.TaskType`, and a shell task's `DurationMS`;
+  `ToolProgressMessage.Description` on heartbeats; `UtilizationPrecise` on
+  the `GetUsage` rate-limit windows.
+- `SettingsModelPricingRates.CacheWrite5m` / `CacheWrite1h` and
+  `LongPrompt`. `CacheWrite` is still always sent, as the fallback for an
+  unset split price and for CLIs that predate the split.
+
+Fixed along the way: `PermissionDenial` never had `ToolUseID`, which TS
+has carried all along.
+
+The live tests for this cycle run without credentials against a local
+stand-in for the Messages API (`scriptedMessagesAPI`, `writeScriptedTurn`
+in integration_test.go), which streams a scripted Bash `tool_use` or text
+turn. Reuse it for any test that needs the model to call a tool.
+
+PRs in this cycle (squash-merged): #357 Interrupt hook, #358 permission
+fields, #359 startup, task and usage fields, #362 modelPricing split, plus
+this docs refresh.
+
+Not ported in v0.3.337:
+
+- TS flipped the `mcpServersDelivery` default from `argv` to `initialize`.
+  Go keeps `MCPServersDeliveryArgv` as the default for now: the Go SDK
+  never bundles a CLI, so a flip breaks every `MCPServers` user on Claude
+  Code older than 2.1.326. Decision tracked in #360.
+- `deleteSession` now writes tombstones under
+  `state/deleted-transcripts/`, which the CLI also reads, and a repeat
+  call retries the subagent directory (#361).
+- bridge.d.ts `onInterrupt` source (Go has no bridge), the internal
+  control requests absent from sdk.d.ts (`decide_held_peer_message`,
+  `end_session`, `set_peer_delivery`, `update_queued_message`), the
+  undocumented `additionalDirectoriesDelivery`, and `sdk-tools.d.ts`
+  churn.
 
 ### Porting from the TypeScript SDK - Go-side differences
 

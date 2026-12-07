@@ -2204,8 +2204,9 @@ const (
 	// MCPServersDeliveryArgv passes the servers as --mcp-config flags. It is
 	// the default and works with any Claude Code version, but it puts each
 	// server's env and headers on the command line, where other users of the
-	// machine can read them. The TS SDK deprecates this default and plans to
-	// switch it to initialize in a later release.
+	// machine can read them. The TS SDK switched its default to initialize
+	// in v0.3.337 (sdk.d.ts L2146); this SDK has not yet, since it never
+	// bundles a Claude Code new enough for that path (#360).
 	MCPServersDeliveryArgv MCPServersDelivery = "argv"
 
 	// MCPServersDeliveryInitialize sends the servers over stdin in the
