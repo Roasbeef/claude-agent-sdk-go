@@ -478,13 +478,15 @@ func TestStreamGetUsageExperimentalParsesCanonicalPayload(t *testing.T) {
 		"rate_limits_available": true,
 		"rate_limits": map[string]interface{}{
 			"five_hour": map[string]interface{}{
-				"utilization": 42.5, "resets_at": "2026-06-15T20:00:00Z",
+				"utilization": 43.0, "utilization_precise": 42.5,
+				"resets_at": "2026-06-15T20:00:00Z",
 			},
 			"seven_day": nil,
 			"model_scoped": []interface{}{
 				map[string]interface{}{
 					"display_name": "Fable", "utilization": 60.0,
-					"resets_at": "2026-06-22T00:00:00Z",
+					"utilization_precise": 59.7,
+					"resets_at":           "2026-06-22T00:00:00Z",
 				},
 				map[string]interface{}{
 					"display_name": "Opus", "utilization": nil, "resets_at": nil,
@@ -563,12 +565,17 @@ func TestStreamGetUsageExperimentalParsesCanonicalPayload(t *testing.T) {
 	require.NotNil(t, got.RateLimits)
 	require.NotNil(t, got.RateLimits.FiveHour)
 	require.NotNil(t, got.RateLimits.FiveHour.Utilization)
-	assert.InDelta(t, 42.5, *got.RateLimits.FiveHour.Utilization, 1e-9)
+	assert.InDelta(t, 43.0, *got.RateLimits.FiveHour.Utilization, 1e-9)
+	require.NotNil(t, got.RateLimits.FiveHour.UtilizationPrecise)
+	assert.InDelta(t, 42.5, *got.RateLimits.FiveHour.UtilizationPrecise, 1e-9)
 	assert.Nil(t, got.RateLimits.SevenDay) // present-but-null window
 	require.Len(t, got.RateLimits.ModelScoped, 2)
 	assert.Equal(t, "Fable", got.RateLimits.ModelScoped[0].DisplayName)
 	require.NotNil(t, got.RateLimits.ModelScoped[0].Utilization)
 	assert.InDelta(t, 60.0, *got.RateLimits.ModelScoped[0].Utilization, 1e-9)
+	require.NotNil(t, got.RateLimits.ModelScoped[0].UtilizationPrecise)
+	assert.InDelta(t, 59.7, *got.RateLimits.ModelScoped[0].UtilizationPrecise, 1e-9)
+	assert.Nil(t, got.RateLimits.ModelScoped[1].UtilizationPrecise)
 	require.NotNil(t, got.RateLimits.ModelScoped[0].ResetsAt)
 	assert.Equal(t, "Opus", got.RateLimits.ModelScoped[1].DisplayName)
 	assert.Nil(t, got.RateLimits.ModelScoped[1].Utilization) // present-but-null
