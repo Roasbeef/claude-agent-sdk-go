@@ -1570,19 +1570,68 @@ type SettingsModelPricing struct {
 	Overrides map[string]SettingsModelPricingRates `json:"overrides,omitempty"`
 }
 
-// SettingsModelPricingRates is one model's USD-per-million-token rates.
+// SettingsModelPricingRates is one model's USD-per-million-token rates. Each
+// rate must fall in [0, 10000].
 //
-// All four are required within a row and each must fall in [0, 10000], so they
-// are plain values rather than pointers: a partially filled row is invalid
-// upstream and would be skipped whole.
+// Input, Output and CacheRead are required, so they are plain values: a
+// partially filled row is invalid upstream and would be skipped whole. A row
+// also needs a 5-minute and a 1-hour cache-write price. CacheWrite5m and
+// CacheWrite1h set them apart; CacheWrite is the price for whichever of the
+// two is unset (sdk.d.ts v0.3.337 L8029).
 type SettingsModelPricingRates struct {
 	Input     float64 `json:"input"`
 	Output    float64 `json:"output"`
 	CacheRead float64 `json:"cacheRead"`
 
-	// CacheWrite prices both 5-minute and 1-hour cache writes, so a Settings
-	// author cannot price Settings.PromptCacheTTL's two tiers apart.
+	// CacheWrite is the legacy single cache-write price, used for whichever
+	// of CacheWrite5m and CacheWrite1h is nil. A CLI older than 2.1.337
+	// knows only this key and skips a row without it. Zero is sent on a
+	// legacy row, where it means free cache writes, but left off a row that
+	// sets either split price: there it would price the other tier at zero
+	// rather than leave the row incomplete, which the CLI skips. Set the
+	// split pointer to zero for a free tier.
 	CacheWrite float64 `json:"cacheWrite"`
+
+	// CacheWrite5m prices 5-minute cache writes. Nil falls back to
+	// CacheWrite. Honored from CLI 2.1.337.
+	CacheWrite5m *float64 `json:"cacheWrite5m,omitempty"`
+
+	// CacheWrite1h prices 1-hour cache writes. Nil falls back to CacheWrite.
+	// Honored from CLI 2.1.337.
+	CacheWrite1h *float64 `json:"cacheWrite1h,omitempty"`
+
+	// LongPrompt is a second price table for a model priced differently for
+	// long prompts, such as Haiku 5.5. Nil when the model has one price.
+	LongPrompt *SettingsModelPricingLongPrompt `json:"longPrompt,omitempty"`
+}
+
+// MarshalJSON leaves cacheWrite off a row that sets a split price and no
+// legacy one, as a TS caller who omits the key would.
+func (r SettingsModelPricingRates) MarshalJSON() ([]byte, error) {
+	type rates SettingsModelPricingRates
+	if r.CacheWrite != 0 ||
+		(r.CacheWrite5m == nil && r.CacheWrite1h == nil) {
+
+		return json.Marshal(rates(r))
+	}
+	return json.Marshal(struct {
+		rates
+		CacheWrite *float64 `json:"cacheWrite,omitempty"`
+	}{rates: rates(r)})
+}
+
+// SettingsModelPricingLongPrompt is the price table a model's long prompts
+// are charged at. Every field is required.
+type SettingsModelPricingLongPrompt struct {
+	// AbovePromptTokens is the prompt size, in tokens, above which these
+	// rates apply.
+	AbovePromptTokens int64 `json:"abovePromptTokens"`
+
+	Input        float64 `json:"input"`
+	Output       float64 `json:"output"`
+	CacheRead    float64 `json:"cacheRead"`
+	CacheWrite5m float64 `json:"cacheWrite5m"`
+	CacheWrite1h float64 `json:"cacheWrite1h"`
 }
 
 // SettingsSpellcheck configures prompt-input spell checking. It does nothing
