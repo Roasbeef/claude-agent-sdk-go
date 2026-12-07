@@ -564,11 +564,11 @@ type ResultMessage struct {
 	// Errors carries the failure message. Failures that otherwise end with
 	// stderr alone write that result at all only when the host sets
 	// CLAUDE_CODE_STARTUP_FAILURE_RESULTS, except org_config_required_unavailable,
-	// org_config_refused and config_file_invalid, which every stream-json run
-	// writes. Absent on every other result, on startup failures with no
-	// recognized cause, and from producers older than v0.3.278 — so empty
-	// means "no machine-readable cause", never "started fine" (sdk.d.ts
-	// v0.3.319 L6053).
+	// org_config_refused, config_file_invalid and org_signin_ended, which
+	// every stream-json run writes. Absent on every other result, on startup
+	// failures with no recognized cause, and from producers older than
+	// v0.3.278 — so empty means "no machine-readable cause", never "started
+	// fine" (sdk.d.ts v0.3.337 L6555).
 	StartupFailureReason StartupFailureReason `json:"startup_failure_reason,omitempty"`
 
 	// InvalidConfigFile is set when StartupFailureReason is
@@ -917,13 +917,13 @@ const (
 	// StartupFailureConsumerTermsReviewInTerminal means the account has not
 	// answered the updated Consumer Terms and a start without a terminal
 	// cannot ask. The person runs claude in a terminal to review them; a
-	// start after that is not refused.
+	// start after that is not refused (sdk.d.ts v0.3.337 L6864).
 	StartupFailureConsumerTermsReviewInTerminal StartupFailureReason = "consumer_terms_review_in_terminal"
 
 	// StartupFailureConsumerTermsAcceptOnWeb is
 	// StartupFailureConsumerTermsReviewInTerminal for a sign-in that cannot
 	// save the answer from Claude Code: the person accepts the terms on
-	// claude.ai, at the URL in Errors.
+	// claude.ai, at the URL in Errors (sdk.d.ts v0.3.337 L6864).
 	StartupFailureConsumerTermsAcceptOnWeb StartupFailureReason = "consumer_terms_accept_on_web"
 
 	// StartupFailureOrgSigninEnded means the person's organization sign-in
@@ -933,7 +933,8 @@ const (
 	// allow it, to the person's own account. Do not log the person out
 	// first: a logout deletes their own login, their saved MCP server logins
 	// and their plugin secrets. Every stream-json run writes this result,
-	// with or without CLAUDE_CODE_STARTUP_FAILURE_RESULTS.
+	// with or without CLAUDE_CODE_STARTUP_FAILURE_RESULTS (sdk.d.ts v0.3.337
+	// L6864).
 	StartupFailureOrgSigninEnded StartupFailureReason = "org_signin_ended"
 )
 

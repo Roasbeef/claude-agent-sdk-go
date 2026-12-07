@@ -478,7 +478,7 @@ func TestStreamGetUsageExperimentalParsesCanonicalPayload(t *testing.T) {
 		"rate_limits_available": true,
 		"rate_limits": map[string]interface{}{
 			"five_hour": map[string]interface{}{
-				"utilization": 42.5, "utilization_precise": 42.5,
+				"utilization": 43.0, "utilization_precise": 42.5,
 				"resets_at": "2026-06-15T20:00:00Z",
 			},
 			"seven_day": nil,
@@ -565,7 +565,7 @@ func TestStreamGetUsageExperimentalParsesCanonicalPayload(t *testing.T) {
 	require.NotNil(t, got.RateLimits)
 	require.NotNil(t, got.RateLimits.FiveHour)
 	require.NotNil(t, got.RateLimits.FiveHour.Utilization)
-	assert.InDelta(t, 42.5, *got.RateLimits.FiveHour.Utilization, 1e-9)
+	assert.InDelta(t, 43.0, *got.RateLimits.FiveHour.Utilization, 1e-9)
 	require.NotNil(t, got.RateLimits.FiveHour.UtilizationPrecise)
 	assert.InDelta(t, 42.5, *got.RateLimits.FiveHour.UtilizationPrecise, 1e-9)
 	assert.Nil(t, got.RateLimits.SevenDay) // present-but-null window
