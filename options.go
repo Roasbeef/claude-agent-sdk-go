@@ -1570,19 +1570,50 @@ type SettingsModelPricing struct {
 	Overrides map[string]SettingsModelPricingRates `json:"overrides,omitempty"`
 }
 
-// SettingsModelPricingRates is one model's USD-per-million-token rates.
+// SettingsModelPricingRates is one model's USD-per-million-token rates. Each
+// rate must fall in [0, 10000].
 //
-// All four are required within a row and each must fall in [0, 10000], so they
-// are plain values rather than pointers: a partially filled row is invalid
-// upstream and would be skipped whole.
+// Input, Output and CacheRead are required, so they are plain values: a
+// partially filled row is invalid upstream and would be skipped whole. A row
+// also needs a 5-minute and a 1-hour cache-write price. CacheWrite5m and
+// CacheWrite1h set them apart; CacheWrite is the price for whichever of the
+// two is unset (sdk.d.ts v0.3.337 L8029).
 type SettingsModelPricingRates struct {
 	Input     float64 `json:"input"`
 	Output    float64 `json:"output"`
 	CacheRead float64 `json:"cacheRead"`
 
-	// CacheWrite prices both 5-minute and 1-hour cache writes, so a Settings
-	// author cannot price Settings.PromptCacheTTL's two tiers apart.
+	// CacheWrite is the legacy single cache-write price, used for whichever
+	// of CacheWrite5m and CacheWrite1h is nil. It is always sent, zero
+	// included: a CLI older than v0.3.337's knows only this key and skips a
+	// row without it.
 	CacheWrite float64 `json:"cacheWrite"`
+
+	// CacheWrite5m prices 5-minute cache writes. Nil falls back to
+	// CacheWrite. Honored from CLI 2.1.337.
+	CacheWrite5m *float64 `json:"cacheWrite5m,omitempty"`
+
+	// CacheWrite1h prices 1-hour cache writes. Nil falls back to CacheWrite.
+	// Honored from CLI 2.1.337.
+	CacheWrite1h *float64 `json:"cacheWrite1h,omitempty"`
+
+	// LongPrompt is a second price table for a model priced differently for
+	// long prompts, such as Haiku 5.5. Nil when the model has one price.
+	LongPrompt *SettingsModelPricingLongPrompt `json:"longPrompt,omitempty"`
+}
+
+// SettingsModelPricingLongPrompt is the price table a model's long prompts
+// are charged at. Every field is required.
+type SettingsModelPricingLongPrompt struct {
+	// AbovePromptTokens is the prompt size, in tokens, above which these
+	// rates apply.
+	AbovePromptTokens int64 `json:"abovePromptTokens"`
+
+	Input        float64 `json:"input"`
+	Output       float64 `json:"output"`
+	CacheRead    float64 `json:"cacheRead"`
+	CacheWrite5m float64 `json:"cacheWrite5m"`
+	CacheWrite1h float64 `json:"cacheWrite1h"`
 }
 
 // SettingsSpellcheck configures prompt-input spell checking. It does nothing

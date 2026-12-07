@@ -2438,6 +2438,70 @@ func TestSettingsModelPricingRoundTrip(t *testing.T) {
 	assert.Equal(t, settings, back)
 }
 
+// TestSettingsModelPricingCacheWriteSplit covers the v0.3.337 row shape: split
+// cache-write prices, a long-prompt table, and the legacy cacheWrite kept on
+// the wire at zero (sdk.d.ts L8038).
+func TestSettingsModelPricingCacheWriteSplit(t *testing.T) {
+	fiveMin, oneHour := 1.25, 2.0
+	settings := Settings{
+		ModelPricing: &SettingsModelPricing{
+			Overrides: map[string]SettingsModelPricingRates{
+				"claude-haiku-5-5": {
+					Input:        1,
+					Output:       5,
+					CacheRead:    0.1,
+					CacheWrite5m: &fiveMin,
+					CacheWrite1h: &oneHour,
+					LongPrompt: &SettingsModelPricingLongPrompt{
+						AbovePromptTokens: 200000,
+						Input:             2,
+						Output:            7.5,
+						CacheRead:         0.2,
+						CacheWrite5m:      2.5,
+						CacheWrite1h:      4,
+					},
+				},
+			},
+		},
+	}
+
+	data, err := json.Marshal(settings)
+	require.NoError(t, err)
+
+	var got struct {
+		ModelPricing struct {
+			Overrides map[string]map[string]interface{} `json:"overrides"`
+		} `json:"modelPricing"`
+	}
+	require.NoError(t, json.Unmarshal(data, &got))
+	row := got.ModelPricing.Overrides["claude-haiku-5-5"]
+	require.NotNil(t, row)
+	assert.Equal(t, 1.25, row["cacheWrite5m"])
+	assert.Equal(t, 2.0, row["cacheWrite1h"])
+	assert.Contains(t, row, "cacheWrite",
+		"older CLIs skip a row without cacheWrite")
+	assert.Equal(t, 0.0, row["cacheWrite"])
+	assert.Equal(t, map[string]interface{}{
+		"abovePromptTokens": float64(200000),
+		"input":             2.0,
+		"output":            7.5,
+		"cacheRead":         0.2,
+		"cacheWrite5m":      2.5,
+		"cacheWrite1h":      4.0,
+	}, row["longPrompt"])
+
+	var back Settings
+	require.NoError(t, json.Unmarshal(data, &back))
+	assert.Equal(t, settings, back)
+
+	// A legacy row sends neither split key nor longPrompt.
+	legacy, err := json.Marshal(SettingsModelPricingRates{CacheWrite: 3.75})
+	require.NoError(t, err)
+	assert.NotContains(t, string(legacy), "cacheWrite5m")
+	assert.NotContains(t, string(legacy), "cacheWrite1h")
+	assert.NotContains(t, string(legacy), "longPrompt")
+}
+
 // A free model prices at zero across the board. Because the four rates are
 // required upstream, they must survive the round trip rather than being elided
 // as Go zero values and leaving the CLI to read the row as incomplete.
