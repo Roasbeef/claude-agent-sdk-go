@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -7109,6 +7112,94 @@ func TestIntegrationReloadPluginsRefuseIfBusy(t *testing.T) {
 		_, err := stream.ReloadPlugins(ctx, ReloadPluginsOptions{RefuseIfBusy: true})
 		return err == nil
 	}, 15*time.Second, 250*time.Millisecond, "an idle session reloads")
+}
+
+// TestIntegrationInterruptHook parks a turn on a model request that never
+// answers, interrupts it, and expects the Interrupt hook to reach the Go
+// callback with source user and reason stop (sdk.d.ts v0.3.337 L1175). The
+// request goes to a local server that holds it open, so a fake key covers
+// the path. An interrupt during a UserPromptSubmit hook does not fire the
+// event on CLI 2.1.337: the abort has to land in the query loop.
+func TestIntegrationInterruptHook(t *testing.T) {
+	const interruptProbePrompt = "Interrupt probe: reply with OK."
+
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.337")
+
+	requested := make(chan struct{}, 1)
+	api := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			// Only the turn's own request carries the prompt; the CLI
+			// sends others of its own around startup.
+			body, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(body), interruptProbePrompt) {
+				http.Error(w, "probe", http.StatusServiceUnavailable)
+				return
+			}
+			select {
+			case requested <- struct{}{}:
+			default:
+			}
+			<-r.Context().Done()
+		},
+	))
+	defer api.Close()
+
+	fired := make(chan InterruptInput, 4)
+	callback := func(ctx context.Context, input HookInput) (HookResult, error) {
+		if in, ok := input.(InterruptInput); ok {
+			fired <- in
+		}
+		return HookResult{Continue: true}, nil
+	}
+
+	opts := append(isolatedClientOptions(t),
+		WithSystemPrompt("You are a helpful assistant. Be very brief."),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+		}),
+		WithHooks(map[HookType][]HookConfig{
+			HookTypeInterrupt: {{Callback: callback}},
+		}),
+		WithMaxTurns(1),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	stream, err := client.Stream(ctx)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	go func() {
+		for range stream.Messages() {
+		}
+	}()
+
+	require.NoError(t, stream.Send(ctx, interruptProbePrompt))
+	select {
+	case <-requested:
+	case <-ctx.Done():
+		t.Fatal("the turn never reached the model request")
+	}
+
+	require.NoError(t, stream.Interrupt(ctx))
+
+	select {
+	case in := <-fired:
+		t.Logf("Interrupt hook: source=%q reason=%q via=%q",
+			in.Source, in.Reason, in.Via)
+		assert.Equal(t, InterruptSourceUser, in.Source)
+		assert.Equal(t, InterruptReasonStop, in.Reason)
+		assert.NotEmpty(t, in.SessionID)
+	case <-time.After(15 * time.Second):
+		t.Fatal("Interrupt hook never fired")
+	}
 }
 
 // TestIntegrationArchiveSession archives a session the CLI wrote and resumes

@@ -3153,6 +3153,11 @@ const (
 	// HookTypeStopFailure fires when a stop attempt fails.
 	HookTypeStopFailure HookType = "StopFailure"
 
+	// HookTypeInterrupt fires once when an interrupt ends the main
+	// conversation's turn, except where the work goes on by itself or the
+	// CLI is exiting. Its output is ignored.
+	HookTypeInterrupt HookType = "Interrupt"
+
 	// HookTypeTaskCompleted fires when a task completes.
 	HookTypeTaskCompleted HookType = "TaskCompleted"
 
@@ -3974,6 +3979,65 @@ func (StopFailureInput) HookType() HookType { return HookTypeStopFailure }
 
 // Base implements HookInput.
 func (i StopFailureInput) Base() BaseHookInput { return i.BaseHookInput }
+
+// InterruptInput contains data for Interrupt hooks. Mirrors
+// InterruptHookInput in sdk.d.ts v0.3.337 L1175. The CLI ignores the hook's
+// output, so a HookResult here only acknowledges the event.
+type InterruptInput struct {
+	BaseHookInput
+	// Source says who stopped the turn.
+	Source InterruptSource `json:"source"`
+	// Reason says what ended the turn.
+	Reason InterruptReason `json:"reason"`
+	// Via says how the stop arrived. Empty when the CLI does not know.
+	Via InterruptVia `json:"via,omitempty"`
+}
+
+// HookType implements HookInput.
+func (InterruptInput) HookType() HookType { return HookTypeInterrupt }
+
+// Base implements HookInput.
+func (i InterruptInput) Base() BaseHookInput { return i.BaseHookInput }
+
+// InterruptSource says who stopped an interrupted turn.
+type InterruptSource string
+
+const (
+	// InterruptSourceUser is a person, and any client request or denial
+	// that does not say who sent it, such as an SDK program's Interrupt.
+	InterruptSourceUser InterruptSource = "user"
+	// InterruptSourceSession is another session's Claude.
+	InterruptSourceSession InterruptSource = "session"
+	// InterruptSourceSystem is a PermissionRequest hook, a plugin, a
+	// permission check, or an app or service that says it acted by itself.
+	InterruptSourceSystem InterruptSource = "system"
+)
+
+// InterruptReason says what ended an interrupted turn.
+type InterruptReason string
+
+const (
+	// InterruptReasonStop is a stop: Esc, Ctrl+C or an interrupt request.
+	InterruptReasonStop InterruptReason = "stop"
+	// InterruptReasonPermissionDenied is a denied permission.
+	InterruptReasonPermissionDenied InterruptReason = "permission_denied"
+	// InterruptReasonRewind is a return to an earlier message or to edit
+	// the prompt.
+	InterruptReasonRewind InterruptReason = "rewind"
+	// InterruptReasonOther is anything else.
+	InterruptReasonOther InterruptReason = "other"
+)
+
+// InterruptVia says how a stop arrived.
+type InterruptVia string
+
+const (
+	// InterruptViaTerminal is a stop typed at the CLI's own terminal.
+	InterruptViaTerminal InterruptVia = "terminal"
+	// InterruptViaClient is a request from an app, a phone, an SDK program
+	// or a service.
+	InterruptViaClient InterruptVia = "client"
+)
 
 // TaskCompletedInput contains data for TaskCompleted hooks.
 type TaskCompletedInput struct {
