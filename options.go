@@ -1584,9 +1584,12 @@ type SettingsModelPricingRates struct {
 	CacheRead float64 `json:"cacheRead"`
 
 	// CacheWrite is the legacy single cache-write price, used for whichever
-	// of CacheWrite5m and CacheWrite1h is nil. It is always sent, zero
-	// included: a CLI older than v0.3.337's knows only this key and skips a
-	// row without it.
+	// of CacheWrite5m and CacheWrite1h is nil. A CLI older than 2.1.337
+	// knows only this key and skips a row without it. Zero is sent on a
+	// legacy row, where it means free cache writes, but left off a row that
+	// sets either split price: there it would price the other tier at zero
+	// rather than leave the row incomplete, which the CLI skips. Set the
+	// split pointer to zero for a free tier.
 	CacheWrite float64 `json:"cacheWrite"`
 
 	// CacheWrite5m prices 5-minute cache writes. Nil falls back to
@@ -1600,6 +1603,21 @@ type SettingsModelPricingRates struct {
 	// LongPrompt is a second price table for a model priced differently for
 	// long prompts, such as Haiku 5.5. Nil when the model has one price.
 	LongPrompt *SettingsModelPricingLongPrompt `json:"longPrompt,omitempty"`
+}
+
+// MarshalJSON leaves cacheWrite off a row that sets a split price and no
+// legacy one, as a TS caller who omits the key would.
+func (r SettingsModelPricingRates) MarshalJSON() ([]byte, error) {
+	type rates SettingsModelPricingRates
+	if r.CacheWrite != 0 ||
+		(r.CacheWrite5m == nil && r.CacheWrite1h == nil) {
+
+		return json.Marshal(rates(r))
+	}
+	return json.Marshal(struct {
+		rates
+		CacheWrite *float64 `json:"cacheWrite,omitempty"`
+	}{rates: rates(r)})
 }
 
 // SettingsModelPricingLongPrompt is the price table a model's long prompts

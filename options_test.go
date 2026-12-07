@@ -2478,9 +2478,8 @@ func TestSettingsModelPricingCacheWriteSplit(t *testing.T) {
 	require.NotNil(t, row)
 	assert.Equal(t, 1.25, row["cacheWrite5m"])
 	assert.Equal(t, 2.0, row["cacheWrite1h"])
-	assert.Contains(t, row, "cacheWrite",
-		"older CLIs skip a row without cacheWrite")
-	assert.Equal(t, 0.0, row["cacheWrite"])
+	assert.NotContains(t, row, "cacheWrite",
+		"a zero legacy price on a split row would price an unset tier free")
 	assert.Equal(t, map[string]interface{}{
 		"abovePromptTokens": float64(200000),
 		"input":             2.0,
@@ -2494,12 +2493,25 @@ func TestSettingsModelPricingCacheWriteSplit(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &back))
 	assert.Equal(t, settings, back)
 
-	// A legacy row sends neither split key nor longPrompt.
+	// A legacy row sends neither split key nor longPrompt, and keeps a zero
+	// cacheWrite: there it is the only cache-write price.
 	legacy, err := json.Marshal(SettingsModelPricingRates{CacheWrite: 3.75})
 	require.NoError(t, err)
 	assert.NotContains(t, string(legacy), "cacheWrite5m")
 	assert.NotContains(t, string(legacy), "cacheWrite1h")
 	assert.NotContains(t, string(legacy), "longPrompt")
+	free, err := json.Marshal(SettingsModelPricingRates{})
+	require.NoError(t, err)
+	assert.Contains(t, string(free), `"cacheWrite":0`)
+
+	// A split row with a legacy price sends it, as the fallback for the
+	// unset tier.
+	mixed, err := json.Marshal(SettingsModelPricingRates{
+		CacheWrite: 3.75, CacheWrite5m: &fiveMin,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, string(mixed), `"cacheWrite":3.75`)
+	assert.Contains(t, string(mixed), `"cacheWrite5m":1.25`)
 }
 
 // A free model prices at zero across the board. Because the four rates are

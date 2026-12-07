@@ -4637,11 +4637,11 @@ func TestIntegrationSettingsModelPickerPricing(t *testing.T) {
 
 // TestIntegrationModelPricingCacheWriteSplit sends a managed modelPricing row
 // in the v0.3.337 shape (cacheWrite5m, cacheWrite1h, longPrompt; sdk.d.ts
-// L8029) and checks a scripted turn still completes. It cannot show the rates
-// applied: CLI 2.1.337 prices from modelPricing only in file, MDM or
-// server-managed policy, never in inline --managed-settings or --settings, so
-// total_cost_usd stays at list price here. The scripted API needs no
-// credentials.
+// L8029) with no legacy cacheWrite, has the scripted API report a 50/50 split
+// of 5-minute and 1-hour cache writes, and checks total_cost_usd. CLI 2.1.337
+// takes inline managed modelPricing only under
+// CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST; without it the cost basis is list.
+// The scripted API needs no credentials.
 func TestIntegrationModelPricingCacheWriteSplit(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfCLIOlderThan(t, "2.1.337")
@@ -4663,7 +4663,13 @@ func TestIntegrationModelPricingCacheWriteSplit(t *testing.T) {
 				"type": "text", "text": "",
 			}, map[string]interface{}{
 				"type": "text_delta", "text": "OK",
-			}, "end_turn", nil)
+			}, "end_turn", map[string]interface{}{
+				"cache_creation_input_tokens": 1_000_000,
+				"cache_creation": map[string]interface{}{
+					"ephemeral_5m_input_tokens": 500_000,
+					"ephemeral_1h_input_tokens": 500_000,
+				},
+			})
 		},
 	))
 	defer api.Close()
@@ -4674,7 +4680,11 @@ func TestIntegrationModelPricingCacheWriteSplit(t *testing.T) {
 			"ANTHROPIC_BASE_URL":      api.URL,
 			"ANTHROPIC_API_KEY":       "sk-ant-fake",
 			"CLAUDE_CODE_OAUTH_TOKEN": "",
+			// Inline managed settings carry modelPricing only from a host
+			// that manages the model provider.
+			"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1",
 		}),
+		WithModel("claude-sonnet-4-5"),
 		WithManagedSettings(Settings{
 			ModelPricing: &SettingsModelPricing{
 				Overrides: map[string]SettingsModelPricingRates{
@@ -4713,8 +4723,17 @@ func TestIntegrationModelPricingCacheWriteSplit(t *testing.T) {
 	}
 	require.NotNil(t, result,
 		"a stalled managed-settings handshake shows up as no result at all")
-	assert.False(t, result.IsError, "scripted turn failed: %s", result.Result)
-	assert.Equal(t, "OK", result.Result)
+	require.False(t, result.IsError, "scripted turn failed: %s", result.Result)
+	usage, ok := result.ModelUsage["claude-sonnet-4-5"]
+	require.True(t, ok, "model_usage: %v", result.ModelUsage)
+	t.Logf("total_cost_usd=%v cost_basis=%q", result.TotalCostUSD,
+		usage.CostBasis)
+	assert.Equal(t, ModelCostBasisManaged, usage.CostBasis)
+	// The 1M-token prompt is past abovePromptTokens, so the long-prompt
+	// table prices it: 0.5M 5-minute writes at $7.5/M plus 0.5M 1-hour
+	// writes at $12/M. The short table would give 10, and a CLI that knew
+	// only cacheWrite would have skipped the row (list price).
+	assert.InDelta(t, 9.75, result.TotalCostUSD, 0.01)
 }
 
 // writeProbePlugin lays down the smallest plugin directory the CLI will load
