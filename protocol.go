@@ -839,6 +839,13 @@ func (p *Protocol) handleHookCallback(ctx context.Context, req ControlRequest) S
 			BaseHookInput: base,
 			Trigger:       getString(inputData, "trigger"),
 		}
+	case HookTypeInterrupt:
+		input = InterruptInput{
+			BaseHookInput: base,
+			Source:        InterruptSource(getString(inputData, "source")),
+			Reason:        InterruptReason(getString(inputData, "reason")),
+			Via:           InterruptVia(getString(inputData, "via")),
+		}
 	case HookTypeStopFailure:
 		input = StopFailureInput{
 			BaseHookInput:        base,
@@ -1419,6 +1426,13 @@ func (p *Protocol) handleSDKHookCallback(ctx context.Context, req SDKControlRequ
 		input = SetupInput{
 			BaseHookInput: base,
 			Trigger:       getString(hookInput, "trigger"),
+		}
+	case "Interrupt":
+		input = InterruptInput{
+			BaseHookInput: base,
+			Source:        InterruptSource(getString(hookInput, "source")),
+			Reason:        InterruptReason(getString(hookInput, "reason")),
+			Via:           InterruptVia(getString(hookInput, "via")),
 		}
 	case "StopFailure":
 		input = StopFailureInput{

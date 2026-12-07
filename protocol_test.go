@@ -5242,6 +5242,98 @@ func TestHandleSDKHookCallback_PostModelSwitchInput(t *testing.T) {
 	assert.Equal(t, "restored after resume", hso["additionalContext"])
 }
 
+// TestHookCallback_InterruptInput covers the Interrupt event (TS SDK
+// v0.3.337) on both hook-callback builders, which are separate field-mapping
+// switches, and the optional via.
+func TestHookCallback_InterruptInput(t *testing.T) {
+	cases := []struct {
+		name   string
+		fields map[string]interface{}
+		want   InterruptInput
+	}{{
+		name: "sdk interrupt",
+		fields: map[string]interface{}{
+			"source": "user", "reason": "stop", "via": "client",
+		},
+		want: InterruptInput{
+			Source: InterruptSourceUser,
+			Reason: InterruptReasonStop,
+			Via:    InterruptViaClient,
+		},
+	}, {
+		name: "no via",
+		fields: map[string]interface{}{
+			"source": "system", "reason": "permission_denied",
+		},
+		want: InterruptInput{
+			Source: InterruptSourceSystem,
+			Reason: InterruptReasonPermissionDenied,
+		},
+	}}
+
+	for _, tc := range cases {
+		var got InterruptInput
+		callback := func(ctx context.Context, input HookInput) (HookResult, error) {
+			in, ok := input.(InterruptInput)
+			require.True(t, ok)
+			assert.Equal(t, HookTypeInterrupt, in.HookType())
+			got = in
+			return HookResult{Continue: true}, nil
+		}
+		withEvent := func(key string) map[string]interface{} {
+			m := map[string]interface{}{key: "Interrupt", "session_id": "s1"}
+			for k, v := range tc.fields {
+				m[k] = v
+			}
+			return m
+		}
+		check := func(t *testing.T) {
+			t.Helper()
+			assert.Equal(t, tc.want.Source, got.Source)
+			assert.Equal(t, tc.want.Reason, got.Reason)
+			assert.Equal(t, tc.want.Via, got.Via)
+			assert.Equal(t, "s1", got.SessionID)
+		}
+
+		t.Run(tc.name+"/legacy path", func(t *testing.T) {
+			got = InterruptInput{}
+			runner := NewMockSubprocessRunner()
+			opts := NewOptions()
+			protocol := NewProtocol(NewSubprocessTransportWithRunner(runner, opts), opts)
+			protocol.hookCallbacks["h"] = callback
+
+			resp := protocol.handleHookCallback(context.Background(), ControlRequest{
+				RequestID: "r",
+				Payload: map[string]interface{}{
+					"callback_id": "h",
+					"input":       withEvent("hook_event"),
+				},
+			})
+			require.Equal(t, "success", resp.Response.Subtype)
+			check(t)
+		})
+
+		t.Run(tc.name+"/SDK path", func(t *testing.T) {
+			got = InterruptInput{}
+			runner := NewMockSubprocessRunner()
+			opts := NewOptions()
+			protocol := NewProtocol(NewSubprocessTransportWithRunner(runner, opts), opts)
+			protocol.hookCallbacks["h"] = callback
+
+			resp := protocol.handleSDKHookCallback(context.Background(), SDKControlRequest{
+				RequestID: "r",
+				Request: SDKControlRequestBody{
+					Subtype:    "hook_callback",
+					CallbackID: "h",
+					Input:      withEvent("hook_event_name"),
+				},
+			})
+			require.Equal(t, "success", resp.Response.Subtype)
+			check(t)
+		})
+	}
+}
+
 // TestHookCallback_PreSkillShellCommandInput covers the PreSkillShellCommand
 // event (TS SDK v0.3.332) on both hook-callback builders, which are separate
 // field-mapping switches, and the deny that keeps the command from running.
