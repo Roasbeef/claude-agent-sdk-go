@@ -842,6 +842,37 @@ func TestParseMessageResultMessage(t *testing.T) {
 	}
 }
 
+// TestParseMessageResultPermissionDenials covers SDKPermissionDenial's
+// tool_use_id and the auto_mode_unchecked marker (sdk.d.ts v0.3.337 L6351).
+func TestParseMessageResultPermissionDenials(t *testing.T) {
+	msg, err := ParseMessage([]byte(`{
+		"type": "result",
+		"subtype": "success",
+		"result": "done",
+		"permission_denials": [
+			{"tool_name": "Bash", "tool_use_id": "toolu_1",
+			 "tool_input": {"command": "rm -rf build"},
+			 "auto_mode_unchecked": "no_verdict"},
+			{"tool_name": "Write", "tool_use_id": "toolu_2",
+			 "tool_input": {"file_path": "/etc/hosts"}}
+		]
+	}`))
+	require.NoError(t, err)
+	result, ok := msg.(ResultMessage)
+	require.True(t, ok)
+	require.Len(t, result.PermissionDenials, 2)
+
+	first := result.PermissionDenials[0]
+	assert.Equal(t, "Bash", first.ToolName)
+	assert.Equal(t, "toolu_1", first.ToolUseID)
+	assert.JSONEq(t, `{"command": "rm -rf build"}`, string(first.ToolInput))
+	assert.Equal(t, AutoModeUncheckedNoVerdict, first.AutoModeUnchecked)
+
+	second := result.PermissionDenials[1]
+	assert.Equal(t, "toolu_2", second.ToolUseID)
+	assert.Empty(t, second.AutoModeUnchecked)
+}
+
 func TestParseMessageResultMessageOriginPeer(t *testing.T) {
 	input := []byte(`{
 		"type": "result",

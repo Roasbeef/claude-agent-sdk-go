@@ -2927,6 +2927,15 @@ type MatchedAskRule struct {
 type MCPServerProvenance struct {
 	Name   string          `json:"name"`
 	Source MCPServerSource `json:"source"`
+
+	// BuiltIn is true when Claude Desktop or the VS Code extension started
+	// this session and says the server is its own. Some such servers run
+	// commands or control the computer, so check Name and the tool name too
+	// before allowing a call. False means unknown, not "not built in": cloud
+	// sessions, most nested ones, older CLIs and some of the app's own
+	// servers leave it out. Set only on tool hook inputs (sdk.d.ts v0.3.337
+	// L1389).
+	BuiltIn bool `json:"built_in,omitempty"`
 }
 
 // MCPServerSource names where an MCP server's definition came from.
@@ -3023,8 +3032,9 @@ type PermissionContext struct {
 	Metadata  map[string]interface{}
 }
 
-// PermissionDecisionClassification labels how a permission decision was reached
-// for SDK-host telemetry. If unset, the CLI infers conservatively.
+// PermissionDecisionClassification says who decided a permission answer, for
+// SDK-host telemetry and for the call's stored record. If unset, the CLI
+// infers conservatively: temporary for allow, reject for deny.
 type PermissionDecisionClassification string
 
 const (
@@ -3034,6 +3044,15 @@ const (
 	PermissionClassificationUserPermanent PermissionDecisionClassification = "user_permanent"
 	// PermissionClassificationUserReject is "deny".
 	PermissionClassificationUserReject PermissionDecisionClassification = "user_reject"
+	// PermissionClassificationConfig is an allow or deny the host decided by
+	// itself (a mode, a policy, a rule no person's answer made) with nobody
+	// asked. The call's stored record then says no person answered it, so an
+	// allow no longer counts as a sign that a person is present; a deny
+	// still does. The CLI honors it only from the process that launched it,
+	// over its own pipe or the permission prompt tool it named, and ignores
+	// it on an answer relayed over the session service (sdk.d.ts v0.3.337
+	// L2711).
+	PermissionClassificationConfig PermissionDecisionClassification = "config"
 )
 
 // PermissionResult is the outcome of a permission check.
