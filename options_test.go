@@ -2439,8 +2439,8 @@ func TestSettingsModelPricingRoundTrip(t *testing.T) {
 }
 
 // TestSettingsModelPricingCacheWriteSplit covers the v0.3.337 row shape: split
-// cache-write prices, a long-prompt table, and the legacy cacheWrite kept on
-// the wire at zero (sdk.d.ts L8038).
+// cache-write prices, a long-prompt table, and the legacy cacheWrite left off
+// a split row that has no legacy price (sdk.d.ts L8038).
 func TestSettingsModelPricingCacheWriteSplit(t *testing.T) {
 	fiveMin, oneHour := 1.25, 2.0
 	settings := Settings{
