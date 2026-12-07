@@ -2994,7 +2994,9 @@ type PermissionDenial struct {
 	ToolName  string          `json:"tool_name"`   // Tool that was denied
 	ToolUseID string          `json:"tool_use_id"` // The denied tool_use block
 	ToolInput json.RawMessage `json:"tool_input"`  // Input that triggered denial
-	Reason    string          `json:"reason"`      // Why permission was denied
+	// Reason has no TS counterpart and the CLI does not send it; it stays
+	// for compatibility and is always empty.
+	Reason string `json:"reason"`
 
 	// AutoModeUnchecked is set when auto mode refused the call without a
 	// safety check: the call was not judged unsafe. Empty once a retry has

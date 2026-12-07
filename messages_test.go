@@ -843,7 +843,8 @@ func TestParseMessageResultMessage(t *testing.T) {
 }
 
 // TestParseMessageResultPermissionDenials covers SDKPermissionDenial's
-// tool_use_id and the auto_mode_unchecked marker (sdk.d.ts v0.3.337 L6351).
+// tool_use_id (sdk.d.ts v0.3.337 L6349) and the auto_mode_unchecked marker
+// (L6351).
 func TestParseMessageResultPermissionDenials(t *testing.T) {
 	msg, err := ParseMessage([]byte(`{
 		"type": "result",

@@ -7027,10 +7027,11 @@ func TestIntegrationDenyInsteadOfPrompting(t *testing.T) {
 }
 
 // scriptedMessagesAPI stands in for the Messages API so a live test can make
-// the CLI call a tool with no model and no credentials. It answers only the
-// streamed requests that carry prompt: the first with a Bash tool_use running
-// command, any that carry a tool_result with the text "done". Everything else
-// the CLI sends (startup probes, side queries) gets an error.
+// the CLI call a tool with no model and no credentials. It answers only turn
+// requests: ones that carry prompt and offer the Bash tool. The first gets a
+// Bash tool_use running command; one whose last message holds a tool_result
+// gets the text "done". Everything else the CLI sends (startup probes, the
+// session-title side query) gets an error.
 func scriptedMessagesAPI(t *testing.T, prompt, toolUseID,
 	command string) *httptest.Server {
 
@@ -7072,8 +7073,32 @@ func scriptedMessagesAPI(t *testing.T, prompt, toolUseID,
 	api := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
+			var req struct {
+				Tools []struct {
+					Name string `json:"name"`
+				} `json:"tools"`
+				Messages []struct {
+					Content json.RawMessage `json:"content"`
+				} `json:"messages"`
+			}
+			_ = json.Unmarshal(body, &req)
+			offersBash := false
+			for _, tool := range req.Tools {
+				offersBash = offersBash || tool.Name == "Bash"
+			}
+			var lastBlocks []struct {
+				Type string `json:"type"`
+			}
+			if n := len(req.Messages); n > 0 {
+				_ = json.Unmarshal(req.Messages[n-1].Content, &lastBlocks)
+			}
+			answersTool := false
+			for _, block := range lastBlocks {
+				answersTool = answersTool || block.Type == "tool_result"
+			}
+
 			switch {
-			case r.URL.Path != "/v1/messages" ||
+			case r.URL.Path != "/v1/messages" || !offersBash ||
 				!strings.Contains(string(body), prompt):
 
 				// A 400, unlike a 5xx, is not retried with backoff.
@@ -7081,7 +7106,7 @@ func scriptedMessagesAPI(t *testing.T, prompt, toolUseID,
 					`{"type":"invalid_request_error","message":"scripted"}}`,
 					http.StatusBadRequest)
 
-			case strings.Contains(string(body), "tool_result"):
+			case answersTool:
 				sse(w, map[string]interface{}{"type": "text", "text": ""},
 					map[string]interface{}{
 						"type": "text_delta", "text": "done",
@@ -7108,7 +7133,7 @@ func scriptedMessagesAPI(t *testing.T, prompt, toolUseID,
 // TestIntegrationPermissionDenialToolUseID has a scripted model call Bash,
 // denies it from CanUseTool with the config classification, and checks the
 // result's permission_denials names the call by tool_use_id (sdk.d.ts
-// v0.3.337 L6351). The scripted API needs no credentials. auto_mode_unchecked
+// v0.3.337 L6349). The scripted API needs no credentials. auto_mode_unchecked
 // is logged, not asserted: CLI 2.1.337 sends no classifier request here, so
 // nothing marks the denial unchecked.
 func TestIntegrationPermissionDenialToolUseID(t *testing.T) {
