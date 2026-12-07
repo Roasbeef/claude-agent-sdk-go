@@ -4635,6 +4635,107 @@ func TestIntegrationSettingsModelPickerPricing(t *testing.T) {
 		"a stalled managed-settings handshake shows up as no result at all")
 }
 
+// TestIntegrationModelPricingCacheWriteSplit sends a managed modelPricing row
+// in the v0.3.337 shape (cacheWrite5m, cacheWrite1h, longPrompt; sdk.d.ts
+// L8029) with no legacy cacheWrite, has the scripted API report a 50/50 split
+// of 5-minute and 1-hour cache writes, and checks total_cost_usd. CLI 2.1.337
+// takes inline managed modelPricing only under
+// CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST; without it the cost basis is list.
+// The scripted API needs no credentials.
+func TestIntegrationModelPricingCacheWriteSplit(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.337")
+
+	const prompt = "Pricing probe: say OK."
+	api := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			offersBash, _ := scriptedTurnShape(body)
+			if r.URL.Path != "/v1/messages" || !offersBash ||
+				!strings.Contains(string(body), prompt) {
+
+				http.Error(w, `{"type":"error","error":`+
+					`{"type":"invalid_request_error","message":"scripted"}}`,
+					http.StatusBadRequest)
+				return
+			}
+			writeScriptedTurn(w, map[string]interface{}{
+				"type": "text", "text": "",
+			}, map[string]interface{}{
+				"type": "text_delta", "text": "OK",
+			}, "end_turn", map[string]interface{}{
+				"cache_creation_input_tokens": 1_000_000,
+				"cache_creation": map[string]interface{}{
+					"ephemeral_5m_input_tokens": 500_000,
+					"ephemeral_1h_input_tokens": 500_000,
+				},
+			})
+		},
+	))
+	defer api.Close()
+
+	fiveMin, oneHour := 4.0, 16.0
+	opts := append(isolatedClientOptions(t),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+			// Inline managed settings carry modelPricing only from a host
+			// that manages the model provider.
+			"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1",
+		}),
+		WithModel("claude-sonnet-4-5"),
+		WithManagedSettings(Settings{
+			ModelPricing: &SettingsModelPricing{
+				Overrides: map[string]SettingsModelPricingRates{
+					"claude-sonnet-4-5": {
+						Input:        3,
+						Output:       15,
+						CacheRead:    0.3,
+						CacheWrite5m: &fiveMin,
+						CacheWrite1h: &oneHour,
+						LongPrompt: &SettingsModelPricingLongPrompt{
+							AbovePromptTokens: 200000,
+							Input:             6,
+							Output:            22.5,
+							CacheRead:         0.6,
+							CacheWrite5m:      7.5,
+							CacheWrite1h:      12,
+						},
+					},
+				},
+			},
+		}),
+		WithMaxTurns(1),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	var result *ResultMessage
+	for msg := range client.Query(ctx, prompt) {
+		if r, ok := msg.(ResultMessage); ok {
+			result = &r
+		}
+	}
+	require.NotNil(t, result,
+		"a stalled managed-settings handshake shows up as no result at all")
+	require.False(t, result.IsError, "scripted turn failed: %s", result.Result)
+	usage, ok := result.ModelUsage["claude-sonnet-4-5"]
+	require.True(t, ok, "model_usage: %v", result.ModelUsage)
+	t.Logf("total_cost_usd=%v cost_basis=%q", result.TotalCostUSD,
+		usage.CostBasis)
+	assert.Equal(t, ModelCostBasisManaged, usage.CostBasis)
+	// The 1M-token prompt is past abovePromptTokens, so the long-prompt
+	// table prices it: 0.5M 5-minute writes at $7.5/M plus 0.5M 1-hour
+	// writes at $12/M. The short table would give 10, and a CLI that knew
+	// only cacheWrite would have skipped the row (list price).
+	assert.InDelta(t, 9.75, result.TotalCostUSD, 0.01)
+}
+
 // writeProbePlugin lays down the smallest plugin directory the CLI will load
 // and returns its path.
 func writeProbePlugin(t *testing.T, name string) string {
@@ -6540,6 +6641,28 @@ func TestIntegrationAllowedProvidersRefusesStartup(t *testing.T) {
 	assert.Equal(t, StartupFailureProviderNotAllowed, result.StartupFailureReason)
 }
 
+// TestIntegrationStartupFailureResumeTargetNotFound resumes a session id no
+// transcript has and expects resume_target_not_found (sdk.d.ts v0.3.337
+// L6864). CLI 2.1.337 writes this result with or without
+// CLAUDE_CODE_STARTUP_FAILURE_RESULTS, before any model call, so a fake key
+// covers it. It runs the CLI directly to get past #289.
+func TestIntegrationStartupFailureResumeTargetNotFound(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.337")
+
+	configDir := filepath.Join(t.TempDir(), ".claude")
+	require.NoError(t, os.MkdirAll(configDir, 0o755))
+
+	const missing = "4b7c1e2a-9f3d-4e5a-8b6c-1d2e3f4a5b6c"
+	res := startupFailureResult(t, configDir, "\n", nil, "--resume="+missing)
+	require.NotNil(t, res, "no result frame")
+	assert.True(t, res.IsError)
+	assert.Equal(t, StartupFailureResumeTargetNotFound,
+		res.StartupFailureReason)
+	require.NotEmpty(t, res.Errors)
+	assert.Contains(t, res.Errors[0], missing)
+}
+
 // TestIntegrationStartupFailureSideloadFlagsDisabled sets disableSideloadFlags
 // in managed settings and launches with an --mcp-config server of its own,
 // which the CLI refuses with sideload_flags_disabled (sdk.d.ts v0.3.332
@@ -7026,6 +7149,75 @@ func TestIntegrationDenyInsteadOfPrompting(t *testing.T) {
 		"the Bash call must be denied outright; result: %s", result.Result)
 }
 
+// writeScriptedTurn streams one assistant message of a single content block
+// in the Messages API's SSE format. usage, if set, is merged into the
+// message's usage beside its one input and one output token.
+func writeScriptedTurn(w http.ResponseWriter, block,
+	delta map[string]interface{}, stop string,
+	usage map[string]interface{}) {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	event := func(name string, v map[string]interface{}) {
+		v["type"] = name
+		b, _ := json.Marshal(v)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, b)
+	}
+	startUsage := map[string]interface{}{
+		"input_tokens": 1, "output_tokens": 1,
+	}
+	for k, v := range usage {
+		startUsage[k] = v
+	}
+	event("message_start", map[string]interface{}{
+		"message": map[string]interface{}{
+			"id": "msg_" + stop, "type": "message",
+			"role": "assistant", "model": "claude-sonnet-4-5",
+			"content": []interface{}{}, "stop_reason": nil,
+			"usage": startUsage,
+		},
+	})
+	event("content_block_start", map[string]interface{}{
+		"index": 0, "content_block": block,
+	})
+	event("content_block_delta", map[string]interface{}{
+		"index": 0, "delta": delta,
+	})
+	event("content_block_stop", map[string]interface{}{"index": 0})
+	event("message_delta", map[string]interface{}{
+		"delta": map[string]interface{}{"stop_reason": stop},
+		"usage": map[string]interface{}{"output_tokens": 1},
+	})
+	event("message_stop", map[string]interface{}{})
+}
+
+// scriptedTurnShape reports whether a Messages API request body offers the
+// Bash tool, which a turn request does and the CLI's side queries do not, and
+// whether its last message answers a tool call.
+func scriptedTurnShape(body []byte) (offersBash, answersTool bool) {
+	var req struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+		Messages []struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	_ = json.Unmarshal(body, &req)
+	for _, tool := range req.Tools {
+		offersBash = offersBash || tool.Name == "Bash"
+	}
+	var lastBlocks []struct {
+		Type string `json:"type"`
+	}
+	if n := len(req.Messages); n > 0 {
+		_ = json.Unmarshal(req.Messages[n-1].Content, &lastBlocks)
+	}
+	for _, block := range lastBlocks {
+		answersTool = answersTool || block.Type == "tool_result"
+	}
+	return offersBash, answersTool
+}
+
 // scriptedMessagesAPI stands in for the Messages API so a live test can make
 // the CLI call a tool with no model and no credentials. It answers only turn
 // requests: ones that carry prompt and offer the Bash tool. The first gets a
@@ -7037,65 +7229,10 @@ func scriptedMessagesAPI(t *testing.T, prompt, toolUseID,
 
 	t.Helper()
 
-	sse := func(w http.ResponseWriter, block map[string]interface{},
-		delta map[string]interface{}, stop string) {
-
-		w.Header().Set("Content-Type", "text/event-stream")
-		event := func(name string, v map[string]interface{}) {
-			v["type"] = name
-			b, _ := json.Marshal(v)
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, b)
-		}
-		event("message_start", map[string]interface{}{
-			"message": map[string]interface{}{
-				"id": "msg_" + stop, "type": "message",
-				"role": "assistant", "model": "claude-sonnet-4-5",
-				"content": []interface{}{}, "stop_reason": nil,
-				"usage": map[string]interface{}{
-					"input_tokens": 1, "output_tokens": 1,
-				},
-			},
-		})
-		event("content_block_start", map[string]interface{}{
-			"index": 0, "content_block": block,
-		})
-		event("content_block_delta", map[string]interface{}{
-			"index": 0, "delta": delta,
-		})
-		event("content_block_stop", map[string]interface{}{"index": 0})
-		event("message_delta", map[string]interface{}{
-			"delta": map[string]interface{}{"stop_reason": stop},
-			"usage": map[string]interface{}{"output_tokens": 1},
-		})
-		event("message_stop", map[string]interface{}{})
-	}
-
 	api := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
-			var req struct {
-				Tools []struct {
-					Name string `json:"name"`
-				} `json:"tools"`
-				Messages []struct {
-					Content json.RawMessage `json:"content"`
-				} `json:"messages"`
-			}
-			_ = json.Unmarshal(body, &req)
-			offersBash := false
-			for _, tool := range req.Tools {
-				offersBash = offersBash || tool.Name == "Bash"
-			}
-			var lastBlocks []struct {
-				Type string `json:"type"`
-			}
-			if n := len(req.Messages); n > 0 {
-				_ = json.Unmarshal(req.Messages[n-1].Content, &lastBlocks)
-			}
-			answersTool := false
-			for _, block := range lastBlocks {
-				answersTool = answersTool || block.Type == "tool_result"
-			}
+			offersBash, answersTool := scriptedTurnShape(body)
 
 			switch {
 			case r.URL.Path != "/v1/messages" || !offersBash ||
@@ -7107,22 +7244,23 @@ func scriptedMessagesAPI(t *testing.T, prompt, toolUseID,
 					http.StatusBadRequest)
 
 			case answersTool:
-				sse(w, map[string]interface{}{"type": "text", "text": ""},
-					map[string]interface{}{
-						"type": "text_delta", "text": "done",
-					}, "end_turn")
+				writeScriptedTurn(w, map[string]interface{}{
+					"type": "text", "text": "",
+				}, map[string]interface{}{
+					"type": "text_delta", "text": "done",
+				}, "end_turn", nil)
 
 			default:
 				input, _ := json.Marshal(map[string]string{
 					"command": command,
 				})
-				sse(w, map[string]interface{}{
+				writeScriptedTurn(w, map[string]interface{}{
 					"type": "tool_use", "id": toolUseID, "name": "Bash",
 					"input": map[string]interface{}{},
 				}, map[string]interface{}{
 					"type":         "input_json_delta",
 					"partial_json": string(input),
-				}, "tool_use")
+				}, "tool_use", nil)
 			}
 		},
 	))
