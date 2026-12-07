@@ -7026,6 +7026,169 @@ func TestIntegrationDenyInsteadOfPrompting(t *testing.T) {
 		"the Bash call must be denied outright; result: %s", result.Result)
 }
 
+// scriptedMessagesAPI stands in for the Messages API so a live test can make
+// the CLI call a tool with no model and no credentials. It answers only turn
+// requests: ones that carry prompt and offer the Bash tool. The first gets a
+// Bash tool_use running command; one whose last message holds a tool_result
+// gets the text "done". Everything else the CLI sends (startup probes, the
+// session-title side query) gets an error.
+func scriptedMessagesAPI(t *testing.T, prompt, toolUseID,
+	command string) *httptest.Server {
+
+	t.Helper()
+
+	sse := func(w http.ResponseWriter, block map[string]interface{},
+		delta map[string]interface{}, stop string) {
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		event := func(name string, v map[string]interface{}) {
+			v["type"] = name
+			b, _ := json.Marshal(v)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, b)
+		}
+		event("message_start", map[string]interface{}{
+			"message": map[string]interface{}{
+				"id": "msg_" + stop, "type": "message",
+				"role": "assistant", "model": "claude-sonnet-4-5",
+				"content": []interface{}{}, "stop_reason": nil,
+				"usage": map[string]interface{}{
+					"input_tokens": 1, "output_tokens": 1,
+				},
+			},
+		})
+		event("content_block_start", map[string]interface{}{
+			"index": 0, "content_block": block,
+		})
+		event("content_block_delta", map[string]interface{}{
+			"index": 0, "delta": delta,
+		})
+		event("content_block_stop", map[string]interface{}{"index": 0})
+		event("message_delta", map[string]interface{}{
+			"delta": map[string]interface{}{"stop_reason": stop},
+			"usage": map[string]interface{}{"output_tokens": 1},
+		})
+		event("message_stop", map[string]interface{}{})
+	}
+
+	api := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			var req struct {
+				Tools []struct {
+					Name string `json:"name"`
+				} `json:"tools"`
+				Messages []struct {
+					Content json.RawMessage `json:"content"`
+				} `json:"messages"`
+			}
+			_ = json.Unmarshal(body, &req)
+			offersBash := false
+			for _, tool := range req.Tools {
+				offersBash = offersBash || tool.Name == "Bash"
+			}
+			var lastBlocks []struct {
+				Type string `json:"type"`
+			}
+			if n := len(req.Messages); n > 0 {
+				_ = json.Unmarshal(req.Messages[n-1].Content, &lastBlocks)
+			}
+			answersTool := false
+			for _, block := range lastBlocks {
+				answersTool = answersTool || block.Type == "tool_result"
+			}
+
+			switch {
+			case r.URL.Path != "/v1/messages" || !offersBash ||
+				!strings.Contains(string(body), prompt):
+
+				// A 400, unlike a 5xx, is not retried with backoff.
+				http.Error(w, `{"type":"error","error":`+
+					`{"type":"invalid_request_error","message":"scripted"}}`,
+					http.StatusBadRequest)
+
+			case answersTool:
+				sse(w, map[string]interface{}{"type": "text", "text": ""},
+					map[string]interface{}{
+						"type": "text_delta", "text": "done",
+					}, "end_turn")
+
+			default:
+				input, _ := json.Marshal(map[string]string{
+					"command": command,
+				})
+				sse(w, map[string]interface{}{
+					"type": "tool_use", "id": toolUseID, "name": "Bash",
+					"input": map[string]interface{}{},
+				}, map[string]interface{}{
+					"type":         "input_json_delta",
+					"partial_json": string(input),
+				}, "tool_use")
+			}
+		},
+	))
+	t.Cleanup(api.Close)
+	return api
+}
+
+// TestIntegrationPermissionDenialToolUseID has a scripted model call Bash,
+// denies it from CanUseTool with the config classification, and checks the
+// result's permission_denials names the call by tool_use_id (sdk.d.ts
+// v0.3.337 L6349). The scripted API needs no credentials. auto_mode_unchecked
+// is logged, not asserted: CLI 2.1.337 sends no classifier request here, so
+// nothing marks the denial unchecked.
+func TestIntegrationPermissionDenialToolUseID(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.337")
+
+	const (
+		prompt    = "Denial probe: run the command."
+		toolUseID = "toolu_denial_probe"
+	)
+	marker := filepath.Join(t.TempDir(), "ran")
+	api := scriptedMessagesAPI(t, prompt, toolUseID, "touch "+marker)
+
+	var asked atomic.Int32
+	opts := append(isolatedClientOptions(t),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+		}),
+		WithCanUseTool(func(ctx context.Context,
+			req ToolPermissionRequest) PermissionResult {
+
+			asked.Add(1)
+			return PermissionDeny{
+				Reason:         "denied by host policy",
+				Classification: PermissionClassificationConfig,
+			}
+		}),
+		WithMaxTurns(3),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	var result *ResultMessage
+	for msg := range client.Query(ctx, prompt) {
+		if r, ok := msg.(ResultMessage); ok {
+			result = &r
+		}
+	}
+	require.NotNil(t, result, "no result message")
+	assert.EqualValues(t, 1, asked.Load(), "CanUseTool must see the call")
+	assert.NoFileExists(t, marker, "the denied command must not run")
+
+	require.Len(t, result.PermissionDenials, 1)
+	denial := result.PermissionDenials[0]
+	assert.Equal(t, "Bash", denial.ToolName)
+	assert.Equal(t, toolUseID, denial.ToolUseID)
+	t.Logf("auto_mode_unchecked=%q", denial.AutoModeUnchecked)
+}
+
 // TestIntegrationReloadPluginsRefuseIfBusy holds a turn open with a
 // UserPromptSubmit command hook that waits on a file, asks for a reload with
 // RefuseIfBusy, and expects the busy refusal as a typed error; once the turn

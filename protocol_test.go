@@ -1315,6 +1315,16 @@ func TestProtocolHandlePermissionRequestClassification(t *testing.T) {
 				"decisionClassification": "user_reject",
 			},
 		},
+		{
+			name: "allow decided by host config",
+			result: PermissionAllow{
+				Classification: PermissionClassificationConfig,
+			},
+			expected: map[string]interface{}{
+				"allowed":                true,
+				"decisionClassification": "config",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -5905,8 +5915,9 @@ func TestHookMCPServerProvenance(t *testing.T) {
 		}
 		if withServer {
 			p["mcp_server"] = map[string]interface{}{
-				"name":   "acme",
-				"source": "plugin",
+				"name":     "acme",
+				"source":   "plugin",
+				"built_in": true,
 			}
 		}
 		return p
@@ -5961,6 +5972,7 @@ func TestHookMCPServerProvenance(t *testing.T) {
 			assert.Equal(t, "acme", got.Name)
 			assert.Equal(t, MCPServerSourcePlugin, got.Source)
 			assert.False(t, got.IsSDK())
+			assert.True(t, got.BuiltIn)
 		})
 
 		t.Run(event+"/sdk builder", func(t *testing.T) {
@@ -5969,6 +5981,7 @@ func TestHookMCPServerProvenance(t *testing.T) {
 			assert.Equal(t, "acme", got.Name)
 			assert.Equal(t, MCPServerSourcePlugin, got.Source)
 			assert.False(t, got.IsSDK())
+			assert.True(t, got.BuiltIn)
 		})
 
 		t.Run(event+"/absent", func(t *testing.T) {

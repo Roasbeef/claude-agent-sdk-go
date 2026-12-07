@@ -405,9 +405,11 @@ func parseMCPServerProvenance(v interface{}) *MCPServerProvenance {
 	}
 	name, _ := m["name"].(string)
 	source, _ := m["source"].(string)
+	builtIn, _ := m["built_in"].(bool)
 	return &MCPServerProvenance{
-		Name:   name,
-		Source: MCPServerSource(source),
+		Name:    name,
+		Source:  MCPServerSource(source),
+		BuiltIn: builtIn,
 	}
 }
 

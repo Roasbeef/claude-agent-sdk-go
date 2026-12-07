@@ -2991,10 +2991,32 @@ type CompactMetadata struct {
 
 // PermissionDenial tracks a denied permission request.
 type PermissionDenial struct {
-	ToolName  string          `json:"tool_name"`  // Tool that was denied
-	ToolInput json.RawMessage `json:"tool_input"` // Input that triggered denial
-	Reason    string          `json:"reason"`     // Why permission was denied
+	ToolName  string          `json:"tool_name"`   // Tool that was denied
+	ToolUseID string          `json:"tool_use_id"` // The denied tool_use block
+	ToolInput json.RawMessage `json:"tool_input"`  // Input that triggered denial
+	// Reason has no TS counterpart and the CLI does not send it; it stays
+	// for compatibility and is always empty.
+	Reason string `json:"reason"`
+
+	// AutoModeUnchecked is set when auto mode refused the call without a
+	// safety check: the call was not judged unsafe. Empty once a retry has
+	// run or been judged (sdk.d.ts v0.3.337 L6351).
+	AutoModeUnchecked AutoModeUnchecked `json:"auto_mode_unchecked,omitempty"`
 }
+
+// AutoModeUnchecked says why auto mode refused a call without a safety
+// check. The CLI may add values; treat an unknown one as unchecked for some
+// other reason.
+type AutoModeUnchecked string
+
+const (
+	// AutoModeUncheckedNoCheckInSession means the safety check does not run
+	// for this session.
+	AutoModeUncheckedNoCheckInSession AutoModeUnchecked = "no_check_in_session"
+	// AutoModeUncheckedNoVerdict means the check gave no verdict on this
+	// call, as in an outage.
+	AutoModeUncheckedNoVerdict AutoModeUnchecked = "no_verdict"
+)
 
 // ModelUsage tracks usage statistics per model.
 type ModelUsage struct {
