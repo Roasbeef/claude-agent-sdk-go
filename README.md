@@ -1280,8 +1280,11 @@ The v0.3.337 catchup (0.3.333 through 0.3.337) added:
   `ToolProgressMessage.Description` on heartbeats; `UtilizationPrecise` on
   the `GetUsage` rate-limit windows.
 - `SettingsModelPricingRates.CacheWrite5m` / `CacheWrite1h` and
-  `LongPrompt`. `CacheWrite` is still always sent, as the fallback for an
-  unset split price and for CLIs that predate the split.
+  `LongPrompt`. `CacheWrite` stays the fallback for an unset split price
+  and the only price CLIs before 2.1.337 read. It is left off a row that
+  sets a split price and no legacy one, so an incomplete row is skipped
+  rather than priced at zero. Inline managed `modelPricing` applies only
+  under `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`.
 
 Fixed along the way: `PermissionDenial` never had `ToolUseID`, which TS
 has carried all along.
