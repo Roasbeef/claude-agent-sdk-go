@@ -527,6 +527,22 @@ func TestStreamRenameSession(t *testing.T) {
 	})
 }
 
+// TestStreamRenameSessionModelSource covers the model source v0.3.346 adds
+// for titles Claude chose (sdk.d.ts L5878).
+func TestStreamRenameSessionModelSource(t *testing.T) {
+	stream, transport, _ := newStreamControlTest(successSDKControlResponse)
+
+	err := callWithTimeout(t, func(ctx context.Context) error {
+		return stream.RenameSession(ctx, "Claude's title",
+			WithRenameSource(RenameSessionSourceModel))
+	})
+	require.NoError(t, err)
+
+	_, generic := decodeWrittenSDKControlRequest(t, transport)
+	body := genericRequestBody(t, generic)
+	assert.Equal(t, "model", body["source"])
+}
+
 func TestStreamRegisterRepoRootMinimal(t *testing.T) {
 	stream, transport, _ := newStreamControlTest(successSDKControlResponse)
 
