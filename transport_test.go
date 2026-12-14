@@ -2732,6 +2732,83 @@ func TestSubprocessTransportMCPServersAndPluginsInitialize(t *testing.T) {
 	assert.Equal(t, 1, count, "args: %v", runner.StartArgs)
 }
 
+// TestSubprocessTransportSettingsDelivery checks which launch flags each
+// settings delivery produces: initialize must keep the settings (and their
+// env credentials) off argv entirely.
+func TestSubprocessTransportSettingsDelivery(t *testing.T) {
+	settings := &Settings{Env: map[string]string{"API_TOKEN": "secret"}}
+	sdkURL := "wss://example.invalid/session"
+
+	tests := []struct {
+		name         string
+		delivery     SettingsDelivery
+		settings     *Settings
+		settingsPath string
+		extraArgs    map[string]*string
+		wantArgv     bool
+		wantFields   bool
+	}{
+		{name: "default", settings: settings, wantArgv: true},
+		{name: "argv", delivery: SettingsDeliveryArgv, settings: settings, wantArgv: true},
+		{name: "initialize", delivery: SettingsDeliveryInitialize, settings: settings, wantFields: true},
+		{name: "initialize without settings", delivery: SettingsDeliveryInitialize},
+		{
+			name:         "initialize with a settings file",
+			delivery:     SettingsDeliveryInitialize,
+			settingsPath: "/tmp/settings.json",
+			wantArgv:     true,
+		},
+		{
+			name:      "initialize under sdk-url",
+			delivery:  SettingsDeliveryInitialize,
+			settings:  settings,
+			extraArgs: map[string]*string{"sdk-url": &sdkURL},
+			wantArgv:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := NewMockSubprocessRunner()
+			opts := &Options{
+				Settings:         tt.settings,
+				SettingsPath:     tt.settingsPath,
+				SettingsDelivery: tt.delivery,
+				ExtraArgs:        tt.extraArgs,
+			}
+
+			transport := NewSubprocessTransportWithRunner(runner, opts)
+			require.NoError(t, transport.Connect(context.Background()))
+			defer transport.Close()
+
+			args := runner.StartArgs
+			joined := strings.Join(args, " ")
+			assert.Equal(t, tt.wantArgv, strings.Contains(joined, "--settings"),
+				"args: %v", args)
+			assert.False(t, tt.wantFields && strings.Contains(joined, "secret"),
+				"args: %v", args)
+			assert.Equal(t, tt.wantFields,
+				slices.Contains(args, "--initialize-fields=settings"),
+				"args: %v", args)
+			assert.Equal(t, tt.wantFields,
+				slices.Contains(args, "--await-initialize"), "args: %v", args)
+		})
+	}
+}
+
+func TestSubprocessTransportSettingsDeliveryRejectsInvalid(t *testing.T) {
+	runner := NewMockSubprocessRunner()
+	opts := &Options{
+		SettingsDelivery: SettingsDelivery("stdin"),
+		Settings:         &Settings{},
+	}
+
+	transport := NewSubprocessTransportWithRunner(runner, opts)
+	err := transport.Connect(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid settings delivery")
+}
+
 func TestSubprocessTransportMCPServersDeliveryRejectsInvalid(t *testing.T) {
 	runner := NewMockSubprocessRunner()
 	opts := &Options{

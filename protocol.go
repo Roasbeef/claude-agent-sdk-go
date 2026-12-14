@@ -137,6 +137,20 @@ func (p *Protocol) doInitialize(ctx context.Context, first bool) error {
 		mcpServers = p.options.MCPServers
 	}
 
+	// Same rule again for Settings, which can carry credentials in Env.
+	var settings *map[string]interface{}
+	if p.options.usesInitializeSettingsDelivery() {
+		data, err := json.Marshal(p.options.Settings)
+		if err != nil {
+			return fmt.Errorf("failed to marshal settings: %w", err)
+		}
+		m := map[string]interface{}{}
+		if err := json.Unmarshal(data, &m); err != nil {
+			return fmt.Errorf("failed to marshal settings: %w", err)
+		}
+		settings = &m
+	}
+
 	// The preset form asks for Claude Code's own prompt plus an addition, so it
 	// sends only the addition: leaving systemPrompt unset is what selects the
 	// built-in prompt. Setting it to the append text instead would replace the
@@ -187,6 +201,7 @@ func (p *Protocol) doInitialize(ctx context.Context, first bool) error {
 			SupportedDialogKinds:   p.options.SupportedDialogKinds,
 			PerTaskStopAffordance:  p.options.PerTaskStopAffordance,
 			Plugins:                plugins,
+			Settings:               settings,
 		},
 	}
 
@@ -225,6 +240,17 @@ func (p *Protocol) doInitialize(ctx context.Context, first bool) error {
 	if mcpServers != nil && initResp.MCPServersApplied == nil {
 		return &ErrMCPServersNotDelivered{
 			ClaudeCodeVersion: initResp.ClaudeCodeVersion,
+		}
+	}
+	// Unlike MCPServersApplied, a false is fatal too, as in the TS SDK: the
+	// settings are the session's limits, and only true says the process
+	// launched under them.
+	if settings != nil &&
+		(initResp.SettingsApplied == nil || !*initResp.SettingsApplied) {
+
+		return &ErrSettingsNotDelivered{
+			ClaudeCodeVersion: initResp.ClaudeCodeVersion,
+			Applied:           initResp.SettingsApplied,
 		}
 	}
 	p.initResponse.Store(&initResp)
