@@ -2543,6 +2543,73 @@ func TestIntegrationStreamFileAndRuntime(t *testing.T) {
 			"update_settings did not persist effortLevel under %s", configDir)
 	})
 
+	t.Run("update_settings projectConfig", func(t *testing.T) {
+		skipIfCLIOlderThan(t, "2.1.346")
+
+		// Claude Code refuses this source to a program a Claude Code session
+		// started, which is what this test is when an agent runs it, so drop
+		// the markers it inherits from that session.
+		for _, key := range []string{
+			"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION",
+			"CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID",
+			"CLAUDE_PID", "CLAUDE_CODE_EXECPATH",
+			"CLAUDE_CODE_SESSION_ATTENDED",
+		} {
+			if val, ok := os.LookupEnv(key); ok {
+				require.NoError(t, os.Unsetenv(key))
+				t.Cleanup(func() { _ = os.Setenv(key, val) })
+			}
+		}
+
+		// projectConfig is the project's entry in ~/.claude.json, which
+		// lives under the config dir, and takes only the external-includes
+		// answer.
+		configDir := filepath.Join(t.TempDir(), ".claude")
+		require.NoError(t, os.MkdirAll(configDir, 0755))
+
+		client, err := NewClient(
+			WithConfigDir(configDir),
+			WithSystemPrompt("You are a helpful assistant."),
+		)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, client.Close()) })
+
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+
+		stream, err := client.Stream(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, stream.Close()) })
+
+		init, err := stream.InitializationResult()
+		require.NoError(t, err)
+		assert.Nil(t, init.ResumesDeferredTool,
+			"a fresh session resumes no deferred tool")
+
+		require.NoError(t, stream.UpdateSettings(ctx,
+			SettingsSourceProjectConfig, map[string]interface{}{
+				"hasClaudeMdExternalIncludesApproved": "false",
+			}))
+
+		var wrote bool
+		_ = filepath.Walk(configDir, func(p string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() || !strings.HasSuffix(p, ".json") {
+				return nil
+			}
+			if b, rerr := os.ReadFile(p); rerr == nil && strings.Contains(
+				string(b), "hasClaudeMdExternalIncludesApproved") {
+
+				wrote = true
+			}
+			return nil
+		})
+		assert.True(t, wrote, "update_settings did not persist "+
+			"hasClaudeMdExternalIncludesApproved under %s", configDir)
+
+		require.NoError(t, stream.RenameSession(ctx, "Claude's title",
+			WithRenameSource(RenameSessionSourceModel)))
+	})
+
 	t.Run("reload_output_styles", func(t *testing.T) {
 		// The reload_output_styles control subtype lands in Claude Code
 		// 2.1.261; older binaries reject it as an unsupported subtype.

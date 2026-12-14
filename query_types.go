@@ -84,6 +84,12 @@ type SDKControlInitializeResponse struct {
 	// host's hooks. It says nothing about this request's hooks; HooksApplied
 	// does (sdk.d.ts v0.3.319 L4838).
 	HookOnFailureSupported *bool `json:"hook_on_failure_supported,omitempty"`
+	// ResumesDeferredTool is true when a turn for a tool call a PreToolUse
+	// hook deferred will start with no prompt, and a result follows it. The
+	// call's hook callbacks answer over stdin, so a host with nothing to write
+	// must keep stdin open until that result. Nil otherwise, and from CLIs
+	// that predate the field (sdk.d.ts v0.3.346 L5333).
+	ResumesDeferredTool *bool `json:"resumes_deferred_tool,omitempty"`
 	// PluginsApplied reports whether every plugin this initialize listed is
 	// loaded in the process: true when each one is among the plugins loaded at
 	// launch, whether they arrived through PluginDeliveryInitialize under

@@ -1674,6 +1674,10 @@ const (
 	TerminalReasonStructuredOutputRetryExhausted TerminalReason = "structured_output_retry_exhausted"
 	TerminalReasonToolDeferredUnavailable        TerminalReason = "tool_deferred_unavailable"
 	TerminalReasonTurnSetupFailed                TerminalReason = "turn_setup_failed"
+	// TerminalReasonFiveHourLineReached is a run stopped because the
+	// person's 5-hour usage limit reached the share of it they budgeted for
+	// this session (sdk.d.ts v0.3.346 L11208).
+	TerminalReasonFiveHourLineReached TerminalReason = "five_hour_line_reached"
 )
 
 // FastModeState is the current state of Claude Code fast mode.

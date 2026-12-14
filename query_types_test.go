@@ -106,6 +106,19 @@ func TestSDKControlInitializeResponseHookOnFailureSupported(t *testing.T) {
 	assert.NotContains(t, string(data), "hook_on_failure_supported")
 }
 
+// TestSDKControlInitializeResponseResumesDeferredTool covers the marker
+// v0.3.346 adds to the initialize reply (sdk.d.ts L5333).
+func TestSDKControlInitializeResponseResumesDeferredTool(t *testing.T) {
+	var resp SDKControlInitializeResponse
+	require.NoError(t, json.Unmarshal(
+		[]byte(`{"resumes_deferred_tool": true}`), &resp))
+	assert.Equal(t, boolPtr(true), resp.ResumesDeferredTool)
+
+	resp = SDKControlInitializeResponse{}
+	require.NoError(t, json.Unmarshal([]byte(`{}`), &resp))
+	assert.Nil(t, resp.ResumesDeferredTool)
+}
+
 // TestMcpServerStatusSource covers the source field v0.3.278 adds to the
 // mcp_status rows (sdk.d.ts L1197). It is the reporting-side twin of the
 // provenance carried on permission and hook payloads.

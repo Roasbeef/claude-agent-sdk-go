@@ -1225,6 +1225,8 @@ func TestUpdateSettingsSources(t *testing.T) {
 	t.Run("constants match the wire values", func(t *testing.T) {
 		assert.Equal(t, SettingsSource("localSettings"), SettingsSourceLocal)
 		assert.Equal(t, SettingsSource("userSettings"), SettingsSourceUser)
+		assert.Equal(t, SettingsSource("projectConfig"),
+			SettingsSourceProjectConfig)
 	})
 
 	// Each source carries its own allowlisted key, so both shapes need to
@@ -1246,6 +1248,14 @@ func TestUpdateSettingsSources(t *testing.T) {
 			source:   SettingsSourceUser,
 			settings: map[string]interface{}{"effortLevel": "high"},
 			wantKey:  "effortLevel",
+		},
+		{
+			name:   "projectConfig writes the external includes answer",
+			source: SettingsSourceProjectConfig,
+			settings: map[string]interface{}{
+				"hasClaudeMdExternalIncludesApproved": "false",
+			},
+			wantKey: "hasClaudeMdExternalIncludesApproved",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

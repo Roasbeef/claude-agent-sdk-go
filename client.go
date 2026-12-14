@@ -922,6 +922,10 @@ const (
 	// application, such as an IDE. The CLI counts it as a user rename, which
 	// is what an SDK host driving a title field wants.
 	RenameSessionSourceHost RenameSessionSource = "host"
+	// RenameSessionSourceModel is a title Claude chose through a tool of the
+	// hosting application. Unlike RenameSessionSourceHost, the CLI does not
+	// count it as a user rename (sdk.d.ts v0.3.346 L5876).
+	RenameSessionSourceModel RenameSessionSource = "model"
 )
 
 // RenameSessionOption configures Stream.RenameSession.
@@ -1471,6 +1475,13 @@ const (
 	// session's effort level — that is ApplyFlagSettings. A host that wants
 	// both has to send both.
 	SettingsSourceUser SettingsSource = "userSettings"
+	// SettingsSourceProjectConfig is the project's entry in ~/.claude.json.
+	// Its allowlist is hasClaudeMdExternalIncludesApproved, as "true" or
+	// "false": the person's answer to whether instruction files from outside
+	// the project load (sdk.d.ts v0.3.346 L6046). Claude Code refuses it to
+	// a program that a Claude Code session started, so an agent cannot
+	// approve its own includes.
+	SettingsSourceProjectConfig SettingsSource = "projectConfig"
 )
 
 // UpdateSettings writes settings to a settings file on disk, the durable
@@ -1484,6 +1495,7 @@ const (
 //
 //   - SettingsSourceLocal accepts outputStyle.
 //   - SettingsSourceUser accepts effortLevel.
+//   - SettingsSourceProjectConfig accepts hasClaudeMdExternalIncludesApproved.
 //
 // Values must be strings and deletion is unsupported, so a key cannot be
 // cleared this way. The CLI refuses remote transports and any session whose

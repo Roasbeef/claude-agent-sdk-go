@@ -5431,6 +5431,7 @@ func TestV0207TerminalReasonWireValues(t *testing.T) {
 	assert.Equal(t, "structured_output_retry_exhausted", string(TerminalReasonStructuredOutputRetryExhausted))
 	assert.Equal(t, "tool_deferred_unavailable", string(TerminalReasonToolDeferredUnavailable))
 	assert.Equal(t, "turn_setup_failed", string(TerminalReasonTurnSetupFailed))
+	assert.Equal(t, "five_hour_line_reached", string(TerminalReasonFiveHourLineReached))
 }
 
 func TestParseMessageResultTerminalReasonV0207(t *testing.T) {
