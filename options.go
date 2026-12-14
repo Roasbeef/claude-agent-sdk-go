@@ -2325,9 +2325,9 @@ const (
 	// SettingsDeliveryArgv for launches that end under this delivery: --bg
 	// or --worktree --tmux in ExtraArgs (the settings go unread), and a
 	// --settings of your own in ExtraArgs, which Claude Code refuses beside
-	// settings on stdin. A custom Transport only gets Settings in the initialize request
-	// under this delivery, and must then launch the CLI with
-	// --initialize-fields=settings and --await-initialize itself.
+	// settings on stdin. A custom Transport only gets Settings in the
+	// initialize request under this delivery, and must then launch the CLI
+	// with --initialize-fields=settings and --await-initialize itself.
 	SettingsDeliveryInitialize SettingsDelivery = "initialize"
 )
 

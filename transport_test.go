@@ -2708,8 +2708,8 @@ func TestSubprocessTransportMCPServersDelivery(t *testing.T) {
 	}
 }
 
-// Plugins, MCP servers and settings can all ride the initialize request; the launch
-// must still carry --await-initialize exactly once.
+// Plugins, MCP servers and settings can all ride the initialize request; the
+// launch must still carry --await-initialize exactly once.
 func TestSubprocessTransportMCPServersAndPluginsInitialize(t *testing.T) {
 	runner := NewMockSubprocessRunner()
 	opts := &Options{
