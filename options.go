@@ -190,6 +190,17 @@ type Options struct {
 	// do not change it (sdk.d.ts v0.3.251 L1667).
 	PerTaskStopAffordance *bool
 
+	// AskWhenAutoModeCannotCheck routes a call to CanUseTool, marked
+	// PermissionContext.AutoModeUnchecked, where auto mode's safety check
+	// isn't available (behind a gateway that drops it, say), instead of
+	// refusing it. Set it only if a person answers: a CanUseTool that allows
+	// everything runs the call with no check at all. Calls stay refused when
+	// the check fails or times out, and under auto mode deny rules. Needs
+	// CanUseTool. First-attached-client wins on multi-client sessions; later
+	// initializes, including Reinitialize, do not change it (sdk.d.ts
+	// v0.3.346 L2015, L5277).
+	AskWhenAutoModeCannotCheck *bool
+
 	// GetHostAuthToken handles host-auth-token refresh requests from the CLI.
 	// If unset, the SDK replies with an error response.
 	GetHostAuthToken GetHostAuthTokenFunc
@@ -260,6 +271,16 @@ type Options struct {
 	// Settings supplies inline Claude Code settings as JSON.
 	// Mutually exclusive with SettingsPath.
 	Settings *Settings
+
+	// SettingsDelivery selects how Settings reach the Claude Code process.
+	// Empty means SettingsDeliveryArgv. SettingsPath always goes on the
+	// command line.
+	//
+	// Either way, a limit the session needs before it does anything (a
+	// permission mode, deny rules) belongs in the options, not in a request
+	// made after Connect: a session can start work by itself (a resumed tool
+	// call, a due scheduled task) before Claude Code handles that request.
+	SettingsDelivery SettingsDelivery
 
 	// ManagedSettings supplies inline managed settings as JSON.
 	ManagedSettings *Settings
@@ -2277,6 +2298,49 @@ const (
 	MCPServersDeliveryInitialize MCPServersDelivery = "initialize"
 )
 
+// SettingsDelivery selects how Options.Settings reach the Claude Code process.
+type SettingsDelivery string
+
+const (
+	// SettingsDeliveryArgv passes the settings as one --settings flag. It is
+	// the default and works with any Claude Code version, but other users of
+	// the machine can read the command line, and settings can hold
+	// credentials (Env). The TS SDK deprecates leaving its option unset and
+	// will default to initialize (sdk.d.ts v0.3.346 L2532); this SDK keeps
+	// argv for the same reason as MCPServersDeliveryArgv.
+	SettingsDeliveryArgv SettingsDelivery = "argv"
+
+	// SettingsDeliveryInitialize sends the settings over stdin in the
+	// initialize request and launches Claude Code with
+	// --initialize-fields=settings and --await-initialize, keeping them off
+	// its command line. Claude Code still hands them to a Claude Code process
+	// it starts itself, on that process's command line.
+	//
+	// Requires Claude Code 2.1.327 or newer; an older one exits at startup on
+	// the unknown flag. Connect fails with *ErrSettingsNotDelivered unless the
+	// process confirms it took the settings, so no prompt or control request
+	// runs under settings it didn't apply.
+	//
+	// A launch given --sdk-url through ExtraArgs keeps --settings. Use
+	// SettingsDeliveryArgv for launches that end under this delivery: --bg
+	// or --worktree --tmux in ExtraArgs (the settings go unread), and a
+	// --settings of your own in ExtraArgs, which Claude Code refuses beside
+	// settings on stdin. A custom Transport only gets Settings in the
+	// initialize request under this delivery, and must then launch the CLI
+	// with --initialize-fields=settings and --await-initialize itself.
+	SettingsDeliveryInitialize SettingsDelivery = "initialize"
+)
+
+// usesInitializeSettingsDelivery reports whether Settings travel in the
+// initialize request. A settings file path always stays on argv. The TS SDK
+// merges its sandbox option into these same settings; whatever makes
+// Options.Sandbox reach the CLI (#301) has to do the same on both paths,
+// since the CLI refuses a --settings flag beside settings on stdin.
+func (o *Options) usesInitializeSettingsDelivery() bool {
+	return o.SettingsDelivery == SettingsDeliveryInitialize &&
+		o.Settings != nil && o.SettingsPath == "" && !o.hasSDKURLArg()
+}
+
 // usesInitializeMCPServersDelivery reports whether MCPServers travel in the
 // initialize request. As with plugins, the launch flags and the request field
 // both derive from this so they cannot disagree.
@@ -2620,6 +2684,15 @@ func WithSupportedDialogKinds(kinds ...string) Option {
 func WithPerTaskStopAffordance(enabled bool) Option {
 	return func(o *Options) {
 		o.PerTaskStopAffordance = &enabled
+	}
+}
+
+// WithAskWhenAutoModeCannotCheck sends calls auto mode could not check to
+// CanUseTool instead of refusing them. See
+// Options.AskWhenAutoModeCannotCheck.
+func WithAskWhenAutoModeCannotCheck(enabled bool) Option {
+	return func(o *Options) {
+		o.AskWhenAutoModeCannotCheck = &enabled
 	}
 }
 
@@ -3069,6 +3142,15 @@ type PermissionContext struct {
 	// and takes no digit shortcut. Hosts rendering approve options must not
 	// pre-select approve (sdk.d.ts v0.3.251 L4079).
 	DefaultToNo bool
+	// NonBlocking is true when Claude doesn't wait for the answer, as for a
+	// call auto mode blocked in a turn that has since ended. A host can leave
+	// its message box (the input) in place.
+	NonBlocking bool
+	// AutoModeUnchecked is true when auto mode's safety check did not run for
+	// this call; see Options.AskWhenAutoModeCannotCheck. Show it to a person.
+	// An allow covers this call only; Claude Code saves no permission rule
+	// from it.
+	AutoModeUnchecked bool
 	// MatchedAskRule is set when a user-configured ask rule forced this prompt
 	// while the ask still carries the tool's own decision reason. Nil when no
 	// such rule applied. See MatchedAskRule (sdk.d.ts v0.3.215).
@@ -4959,6 +5041,14 @@ func WithDebugFile(path string) Option {
 func WithExcludeDynamicSystemPromptSections(enable bool) Option {
 	return func(o *Options) {
 		o.ExcludeDynamicSystemPromptSections = enable
+	}
+}
+
+// WithSettingsDelivery selects how inline Settings reach the Claude Code
+// process. See Options.SettingsDelivery.
+func WithSettingsDelivery(delivery SettingsDelivery) Option {
+	return func(o *Options) {
+		o.SettingsDelivery = delivery
 	}
 }
 

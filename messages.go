@@ -1322,6 +1322,8 @@ type SDKControlRequestBody struct {
 	ToolAliases            map[string]string                   `json:"toolAliases,omitempty"`            // For initialize
 	SupportedDialogKinds   []string                            `json:"supportedDialogKinds,omitempty"`   // For initialize
 	PerTaskStopAffordance  *bool                               `json:"perTaskStopAffordance,omitempty"`  // For initialize
+	// AskWhenAutoModeCannotCheck carries Options.AskWhenAutoModeCannotCheck.
+	AskWhenAutoModeCannotCheck *bool `json:"askWhenAutoModeCannotCheck,omitempty"` // For initialize
 	// Plugins carries the plugin list when Options.PluginDelivery is
 	// PluginDeliveryInitialize, keeping it off the command line. Read only by
 	// a CLI launched with --await-initialize, which consults this request
@@ -1338,6 +1340,8 @@ type SDKControlRequestBody struct {
 	RequiresUserInteraction bool                 `json:"requires_user_interaction,omitempty"`
 	SuppressAlwaysAllowRule bool                 `json:"suppress_always_allow_rule,omitempty"`
 	DefaultToNo             bool                 `json:"default_to_no,omitempty"`
+	NonBlocking             bool                 `json:"non_blocking,omitempty"`
+	AutoModeUnchecked       bool                 `json:"auto_mode_unchecked,omitempty"`
 	MatchedAskRule          *MatchedAskRule      `json:"matched_ask_rule,omitempty"`
 	MCPServer               *MCPServerProvenance `json:"mcp_server,omitempty"`
 
@@ -1358,7 +1362,7 @@ type SDKControlRequestBody struct {
 	MaxBytes          *int                     `json:"max_bytes,omitempty"`           // For read_file
 	Encoding          string                   `json:"encoding,omitempty"`            // For read_file ("utf-8"|"base64")
 	MTime             *int64                   `json:"mtime,omitempty"`               // For seed_read_state
-	Settings          *map[string]interface{}  `json:"settings,omitempty"`            // For apply_flag_settings/update_settings
+	Settings          *map[string]interface{}  `json:"settings,omitempty"`            // For apply_flag_settings/update_settings/initialize
 	SettingsSource    string                   `json:"source,omitempty"`              // For update_settings/rename_session
 	// RenameSessionID guards a rename_session against naming the wrong
 	// conversation: when set and this process has since moved to another
@@ -3070,6 +3074,10 @@ const (
 	// AutoModeUncheckedNoVerdict means the check gave no verdict on this
 	// call, as in an outage.
 	AutoModeUncheckedNoVerdict AutoModeUnchecked = "no_verdict"
+	// AutoModeUncheckedNobodyToAsk means that outside auto mode the call
+	// needed a person's approval in place of the check, and nobody could be
+	// asked.
+	AutoModeUncheckedNobodyToAsk AutoModeUnchecked = "nobody_to_ask"
 )
 
 // ModelUsage tracks usage statistics per model.

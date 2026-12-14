@@ -137,6 +137,20 @@ func (p *Protocol) doInitialize(ctx context.Context, first bool) error {
 		mcpServers = p.options.MCPServers
 	}
 
+	// Same rule again for Settings, which can carry credentials in Env.
+	var settings *map[string]interface{}
+	if p.options.usesInitializeSettingsDelivery() {
+		data, err := json.Marshal(p.options.Settings)
+		if err != nil {
+			return fmt.Errorf("failed to marshal settings: %w", err)
+		}
+		m := map[string]interface{}{}
+		if err := json.Unmarshal(data, &m); err != nil {
+			return fmt.Errorf("failed to marshal settings: %w", err)
+		}
+		settings = &m
+	}
+
 	// The preset form asks for Claude Code's own prompt plus an addition, so it
 	// sends only the addition: leaving systemPrompt unset is what selects the
 	// built-in prompt. Setting it to the append text instead would replace the
@@ -167,26 +181,28 @@ func (p *Protocol) doInitialize(ctx context.Context, first bool) error {
 		Type:      "control_request",
 		RequestID: requestID,
 		Request: SDKControlRequestBody{
-			Subtype:                "initialize",
-			Hooks:                  hooks,
-			SDKMCPServers:          sdkMcpServers,
-			SDKMCPServerConfigs:    sdkMcpServerConfigs,
-			MCPServers:             mcpServers,
-			SystemPrompt:           systemPrompt,
-			AppendSystemPrompt:     appendSystemPrompt,
-			SystemPromptSnapshot:   p.options.SystemPromptSnapshot,
-			PlanModeInstructions:   p.options.PlanModeInstructions,
-			ExcludeDynamicSections: excludeDynamicSections,
-			Agents:                 agents,
-			Title:                  p.options.Title,
-			Skills:                 p.options.Skills,
-			PromptSuggestions:      p.options.PromptSuggestions,
-			AgentProgressSummaries: p.options.AgentProgressSummaries,
-			ForwardSubagentText:    p.options.ForwardSubagentText,
-			ToolAliases:            p.options.ToolAliases,
-			SupportedDialogKinds:   p.options.SupportedDialogKinds,
-			PerTaskStopAffordance:  p.options.PerTaskStopAffordance,
-			Plugins:                plugins,
+			Subtype:                    "initialize",
+			Hooks:                      hooks,
+			SDKMCPServers:              sdkMcpServers,
+			SDKMCPServerConfigs:        sdkMcpServerConfigs,
+			MCPServers:                 mcpServers,
+			SystemPrompt:               systemPrompt,
+			AppendSystemPrompt:         appendSystemPrompt,
+			SystemPromptSnapshot:       p.options.SystemPromptSnapshot,
+			PlanModeInstructions:       p.options.PlanModeInstructions,
+			ExcludeDynamicSections:     excludeDynamicSections,
+			Agents:                     agents,
+			Title:                      p.options.Title,
+			Skills:                     p.options.Skills,
+			PromptSuggestions:          p.options.PromptSuggestions,
+			AgentProgressSummaries:     p.options.AgentProgressSummaries,
+			ForwardSubagentText:        p.options.ForwardSubagentText,
+			ToolAliases:                p.options.ToolAliases,
+			SupportedDialogKinds:       p.options.SupportedDialogKinds,
+			PerTaskStopAffordance:      p.options.PerTaskStopAffordance,
+			AskWhenAutoModeCannotCheck: p.options.AskWhenAutoModeCannotCheck,
+			Plugins:                    plugins,
+			Settings:                   settings,
 		},
 	}
 
@@ -225,6 +241,17 @@ func (p *Protocol) doInitialize(ctx context.Context, first bool) error {
 	if mcpServers != nil && initResp.MCPServersApplied == nil {
 		return &ErrMCPServersNotDelivered{
 			ClaudeCodeVersion: initResp.ClaudeCodeVersion,
+		}
+	}
+	// Unlike MCPServersApplied, a false is fatal too, as in the TS SDK: the
+	// settings are the session's limits, and only true says the process
+	// launched under them.
+	if settings != nil &&
+		(initResp.SettingsApplied == nil || !*initResp.SettingsApplied) {
+
+		return &ErrSettingsNotDelivered{
+			ClaudeCodeVersion: initResp.ClaudeCodeVersion,
+			Applied:           initResp.SettingsApplied,
 		}
 	}
 	p.initResponse.Store(&initResp)
@@ -423,6 +450,8 @@ func (p *Protocol) handlePermissionRequest(ctx context.Context, req ControlReque
 	requiresUserInteraction, _ := req.Payload["requires_user_interaction"].(bool)
 	suppressAlwaysAllowRule, _ := req.Payload["suppress_always_allow_rule"].(bool)
 	defaultToNo, _ := req.Payload["default_to_no"].(bool)
+	nonBlocking, _ := req.Payload["non_blocking"].(bool)
+	autoModeUnchecked, _ := req.Payload["auto_mode_unchecked"].(bool)
 	matchedAskRule := parseMatchedAskRule(req.Payload["matched_ask_rule"])
 	mcpServer := parseMCPServerProvenance(req.Payload["mcp_server"])
 
@@ -436,6 +465,8 @@ func (p *Protocol) handlePermissionRequest(ctx context.Context, req ControlReque
 			RequiresUserInteraction: requiresUserInteraction,
 			SuppressAlwaysAllowRule: suppressAlwaysAllowRule,
 			DefaultToNo:             defaultToNo,
+			NonBlocking:             nonBlocking,
+			AutoModeUnchecked:       autoModeUnchecked,
 			MatchedAskRule:          matchedAskRule,
 			MCPServer:               mcpServer,
 		},
@@ -1140,6 +1171,8 @@ func (p *Protocol) handleSDKPermissionRequest(ctx context.Context, req SDKContro
 			RequiresUserInteraction: req.Request.RequiresUserInteraction,
 			SuppressAlwaysAllowRule: req.Request.SuppressAlwaysAllowRule,
 			DefaultToNo:             req.Request.DefaultToNo,
+			NonBlocking:             req.Request.NonBlocking,
+			AutoModeUnchecked:       req.Request.AutoModeUnchecked,
 			MatchedAskRule:          req.Request.MatchedAskRule,
 			MCPServer:               req.Request.MCPServer,
 		},

@@ -166,6 +166,33 @@ func (e *ErrMCPServersNotDelivered) Error() string {
 		"which puts the servers' env and headers on its command line"
 }
 
+// ErrSettingsNotDelivered is returned when SettingsDelivery is
+// SettingsDeliveryInitialize and the process answering initialize does not
+// confirm it took the settings at launch.
+type ErrSettingsNotDelivered struct {
+	// ClaudeCodeVersion is the version the process reported, empty when it
+	// reported none.
+	ClaudeCodeVersion string
+
+	// Applied is the process's settings_applied: nil from a Claude Code too
+	// old to know the field, false from one that did not take these
+	// settings.
+	Applied *bool
+}
+
+// Error implements the error interface.
+func (e *ErrSettingsNotDelivered) Error() string {
+	version := ""
+	if e.ClaudeCodeVersion != "" {
+		version = " (version " + e.ClaudeCodeVersion + ")"
+	}
+	return "this Claude Code" + version + " did not confirm the settings " +
+		"sent in the initialize request, so the session was ended; update " +
+		"it if it is older than this SDK expects, check that no wrapper " +
+		"changes the launch flags or the initialize request, or set " +
+		"SettingsDelivery to SettingsDeliveryArgv"
+}
+
 // ErrInvalidConfiguration indicates that client configuration is invalid.
 type ErrInvalidConfiguration struct {
 	Field  string
