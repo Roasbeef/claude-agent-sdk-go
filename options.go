@@ -3308,7 +3308,8 @@ type HookEffort struct {
 	Level EffortLevel `json:"level"`
 }
 
-// HookContextWindow is the shape of BaseHookInput.context_window.
+// HookContextWindow is the shape of BaseHookInput.context_window. The CLI
+// always sends the size inside it, so a window without one is dropped.
 type HookContextWindow struct {
 	// ContextWindowSize is the size of the model's context window, in
 	// tokens.
@@ -3337,8 +3338,10 @@ type BaseHookInput struct {
 	// Model is the ID of the model in use, including any [1m] suffix. In a
 	// subagent it is the subagent's model. Present on events such as
 	// PreToolUse, PostToolUse, PermissionRequest, Stop and SubagentStop, and
-	// on SessionStart when known, where SessionStartInput.Model shadows it
-	// with the same value.
+	// on SessionStart when known. On a SessionStartInput, read it through
+	// Base().Model or the SessionStartInput.Model pointer: the protocol fills
+	// both, but a plain json.Unmarshal into SessionStartInput fills only the
+	// pointer, which shadows this field.
 	Model string `json:"model,omitempty"`
 	// ContextWindow describes Model's context window. Present on the same
 	// events as Model, except SessionStart.

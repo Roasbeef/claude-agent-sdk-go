@@ -6084,7 +6084,7 @@ func TestSendMessageVerbatimPrompts(t *testing.T) {
 }
 
 // TestBaseHookInputModelContextWindow covers the model and context window
-// added to every hook input in TS SDK v0.3.346, through both hook-input
+// added to BaseHookInput in TS SDK v0.3.346, through both hook-input
 // builders.
 func TestBaseHookInputModelContextWindow(t *testing.T) {
 	payload := func(eventKey string, window bool) map[string]interface{} {
@@ -6165,4 +6165,31 @@ func TestBaseHookInputModelContextWindow(t *testing.T) {
 			assert.Nil(t, base.ContextWindow)
 		})
 	}
+	// SessionStart has its own model pointer that shadows the base field;
+	// the builders must fill both, and the CLI sends no window there.
+	t.Run("session start fills both models", func(t *testing.T) {
+		var got HookInput
+		resp := newProtocol(&got).handleSDKHookCallback(
+			context.Background(), SDKControlRequest{
+				Type:      "control_request",
+				RequestID: "req_ss",
+				Request: SDKControlRequestBody{
+					Subtype:    "hook_callback",
+					CallbackID: "hook_pre",
+					Input: map[string]interface{}{
+						"hook_event_name": "SessionStart",
+						"source":          "startup",
+						"model":           "claude-opus-5-5",
+					},
+				},
+			},
+		)
+		require.Equal(t, "success", resp.Response.Subtype)
+		in, ok := got.(SessionStartInput)
+		require.True(t, ok)
+		require.NotNil(t, in.Model)
+		assert.Equal(t, "claude-opus-5-5", *in.Model)
+		assert.Equal(t, "claude-opus-5-5", in.Base().Model)
+		assert.Nil(t, in.Base().ContextWindow)
+	})
 }
