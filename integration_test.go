@@ -1374,6 +1374,67 @@ func TestIntegrationBaseHookInputEffort(t *testing.T) {
 	}, capturedEffort.Level)
 }
 
+// TestIntegrationBaseHookInputModelContextWindow has a scripted model call
+// Bash and checks that the PreToolUse hook input names the model in use and
+// its context window (sdk.d.ts v0.3.346 L222-L231). The scripted API needs no
+// credentials.
+func TestIntegrationBaseHookInputModelContextWindow(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.346")
+
+	const (
+		prompt    = "Hook model probe: run the command."
+		toolUseID = "toolu_hook_model_probe"
+	)
+	marker := filepath.Join(t.TempDir(), "ran")
+	api := scriptedMessagesAPI(t, prompt, toolUseID, "touch "+marker)
+
+	var (
+		mu  sync.Mutex
+		got *BaseHookInput
+	)
+	preToolUse := func(ctx context.Context, input HookInput) (HookResult, error) {
+		base := input.Base()
+		mu.Lock()
+		got = &base
+		mu.Unlock()
+		return HookResult{Continue: true}, nil
+	}
+
+	opts := append(isolatedClientOptions(t),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+		}),
+		WithPermissionMode(PermissionModeBypassAll),
+		WithAllowDangerouslySkipPermissions(true),
+		WithHooks(map[HookType][]HookConfig{
+			HookTypePreToolUse: {{Matcher: "Bash", Callback: preToolUse}},
+		}),
+		WithMaxTurns(3),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	for msg := range client.Query(ctx, prompt) {
+		_ = msg
+	}
+	assert.FileExists(t, marker, "the scripted command must run")
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.NotNil(t, got, "PreToolUse hook never fired")
+	t.Logf("model=%q context_window=%+v", got.Model, got.ContextWindow)
+	assert.NotEmpty(t, got.Model)
+	require.NotNil(t, got.ContextWindow)
+	assert.Positive(t, got.ContextWindow.ContextWindowSize)
+}
+
 // TestIntegrationBaseHookInputPromptID checks that the CLI populates
 // BaseHookInput.prompt_id on hook callbacks — the UUID correlating a user
 // prompt with its subsequent events (sdk.d.ts v0.3.201).
