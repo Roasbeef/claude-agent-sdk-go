@@ -7327,6 +7327,77 @@ func TestIntegrationPermissionDenialToolUseID(t *testing.T) {
 	t.Logf("auto_mode_unchecked=%q", denial.AutoModeUnchecked)
 }
 
+// TestIntegrationAskWhenAutoModeCannotCheck runs a scripted Bash call in auto
+// mode with AskWhenAutoModeCannotCheck set (sdk.d.ts v0.3.346 L2015). The
+// scripted API answers auto mode's safety check with an error, so the check
+// fails rather than being unavailable, and the option's contract is that a
+// failed check still refuses: CanUseTool must not see the call, and the
+// denial says no_verdict. The unavailable-check path, where CanUseTool gets
+// the call marked AutoModeUnchecked, needs a session the CLI decides has no
+// check at all, which a fake Messages API doesn't produce; the protocol unit
+// tests cover that field.
+func TestIntegrationAskWhenAutoModeCannotCheck(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.346")
+
+	const (
+		prompt    = "Auto mode unchecked probe: run the command."
+		toolUseID = "toolu_auto_unchecked_probe"
+	)
+	marker := filepath.Join(t.TempDir(), "ran")
+	api := scriptedMessagesAPI(t, prompt, toolUseID, "touch "+marker)
+
+	var asked atomic.Int32
+	opts := append(isolatedClientOptions(t),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+		}),
+		// Auto mode isn't offered on the SDK's default model.
+		WithModel("claude-opus-4-7"),
+		WithPermissionMode(PermissionModeAuto),
+		WithAskWhenAutoModeCannotCheck(true),
+		WithCanUseTool(func(ctx context.Context,
+			req ToolPermissionRequest) PermissionResult {
+
+			asked.Add(1)
+			return PermissionAllow{}
+		}),
+		WithMaxTurns(3),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	var (
+		mode   PermissionMode
+		result *ResultMessage
+	)
+	for msg := range client.Query(ctx, prompt) {
+		switch m := msg.(type) {
+		case SystemMessage:
+			if m.Subtype == "init" {
+				mode = m.PermissionMode
+			}
+		case ResultMessage:
+			result = &m
+		}
+	}
+	require.NotNil(t, result, "no result message")
+	require.Equal(t, PermissionModeAuto, mode, "auto mode must engage")
+
+	assert.Zero(t, asked.Load(), "a failed check must not reach CanUseTool")
+	assert.NoFileExists(t, marker, "the refused command must not run")
+	require.Len(t, result.PermissionDenials, 1)
+	denial := result.PermissionDenials[0]
+	assert.Equal(t, toolUseID, denial.ToolUseID)
+	assert.Equal(t, AutoModeUncheckedNoVerdict, denial.AutoModeUnchecked)
+}
+
 // TestIntegrationReloadPluginsRefuseIfBusy holds a turn open with a
 // UserPromptSubmit command hook that waits on a file, asks for a reload with
 // RefuseIfBusy, and expects the busy refusal as a typed error; once the turn
