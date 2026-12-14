@@ -12,7 +12,7 @@ stdin/stdout, giving you access to Claude's tool use, extended thinking,
 session management, and hook system.
 
 This repository tracks the official TypeScript Agent SDK surface through the
-v0.3.337 catchup work, using Go idioms where the API shape differs.
+v0.3.346 catchup work, using Go idioms where the API shape differs.
 
 ```mermaid
 flowchart TB
@@ -1312,6 +1312,57 @@ Not ported in v0.3.337:
   `end_session`, `set_peer_delivery`, `update_queued_message`), the
   undocumented `additionalDirectoriesDelivery`, and `sdk-tools.d.ts`
   churn.
+
+The v0.3.346 catchup (0.3.338 through 0.3.346) added:
+
+- `BaseHookInput.Model` and `BaseHookInput.ContextWindow`: the model in
+  use (the subagent's own inside a subagent) and its context window, on
+  PreToolUse, PostToolUse, PermissionRequest, Stop, SubagentStop and
+  similar events. SessionStart carries the model only, and its own
+  `SessionStartInput.Model` pointer shadows the base field.
+- `Options.AskWhenAutoModeCannotCheck` / `WithAskWhenAutoModeCannotCheck`.
+  Where auto mode's safety check isn't available, the call goes to
+  `CanUseTool` marked `PermissionContext.AutoModeUnchecked` instead of
+  being refused. A check that fails or times out still refuses, with
+  `AutoModeUncheckedNoVerdict` on the denial. `PermissionContext.NonBlocking`
+  marks an ask Claude won't wait on, and `AutoModeUncheckedNobodyToAsk`
+  joins the denial reasons.
+- `Options.SettingsDelivery` / `WithSettingsDelivery`. Under
+  `SettingsDeliveryInitialize`, inline `Settings` travel in the initialize
+  request (with `--initialize-fields=settings --await-initialize`), keeping
+  credentials in `Env` off argv. It needs Claude Code 2.1.327 or newer.
+  `Connect` and `Stream.Reinitialize` fail with `*ErrSettingsNotDelivered`
+  unless `SettingsApplied` comes back true; `Reinitialize` also closes the
+  stream. That is stricter than `MCPServersApplied`, as in TS. The default
+  stays argv, for the same reason as `MCPServersDelivery` (#360).
+- `TerminalReasonFiveHourLineReached`, `RenameSessionSourceModel`,
+  `SettingsSourceProjectConfig` (it writes
+  `hasClaudeMdExternalIncludesApproved`, and Claude Code refuses it to a
+  program a Claude Code session started), and
+  `SDKControlInitializeResponse.ResumesDeferredTool`.
+- Settings: `CustomHeadersHelper` (a `*string`, since an empty value turns
+  off a user-settings helper), `LockedEffortLevel`,
+  `SettingsPermissions.WebFetchAllowRulesSkipAsk`, and on the sandbox
+  `AllowNewRepositories`, `AllowManagedExcludedCommandsOnly` and
+  `Credentials.Preset`.
+
+PRs in this cycle (squash-merged): #366 hook model and context window,
+#367 AskWhenAutoModeCannotCheck, #368 SettingsDelivery, #369 enum parity,
+#370 settings fields, plus this docs refresh.
+
+Not ported in v0.3.346:
+
+- `readRegistryPolicy` / `registryPolicyFingerprint` (@alpha, Windows-only
+  in-process host functions).
+- `get_spend_tags` / `set_spend_tags` and `--args-from-env`, which are in
+  sdk.mjs but not sdk.d.ts, and the `rewind_replaces_restart_v1`
+  capability (Go has no `rewind_conversation`).
+- The still-undocumented `disallowedToolsDelivery`,
+  `additionalDirectoriesDelivery` and `managedSettingsDelivery`, plus
+  `sdk-tools.d.ts` churn.
+- A live test where `CanUseTool` actually gets an `AutoModeUnchecked`
+  ask. Against the scripted Messages API the classifier call just errors,
+  which counts as a failed check, not an unavailable one.
 
 ### Porting from the TypeScript SDK - Go-side differences
 
