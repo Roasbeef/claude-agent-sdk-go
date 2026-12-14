@@ -8098,3 +8098,69 @@ func TestIntegrationSettingsParityV0_3_330(t *testing.T) {
 	assert.Equal(t, "mcp_tool", matchers[0].Hooks[0].Type)
 	assert.Equal(t, SettingsHookOnFailureBlock, matchers[0].Hooks[0].OnFailure)
 }
+
+// TestIntegrationSettingsV0_3_346RealCLI starts CLI 2.1.346 on the v0.3.346
+// settings additions and checks it finishes a scripted turn on them. The
+// sandbox keys go in --settings rather than managed settings, since an
+// unknown nested key there can stall the managed-settings handshake. None of
+// them has an effect this test can see: lockedEffortLevel is read only from
+// the real managed tier, and inline --managed-settings didn't lock a
+// PreToolUse hook's effort below --effort high when probed.
+func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.346")
+
+	const (
+		prompt    = "Settings v0.3.346 probe: run the command."
+		toolUseID = "toolu_settings_346_probe"
+	)
+	marker := filepath.Join(t.TempDir(), "ran")
+	api := scriptedMessagesAPI(t, prompt, toolUseID, "touch "+marker)
+
+	allowNewRepos := false
+	managedOnly := true
+	skipAsk := true
+	noHeadersHelper := ""
+	opts := append(isolatedClientOptions(t),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+		}),
+		WithManagedSettings(Settings{
+			LockedEffortLevel: EffortLow,
+			Permissions: &SettingsPermissions{
+				WebFetchAllowRulesSkipAsk: &skipAsk,
+			},
+		}),
+		WithSettings(Settings{
+			CustomHeadersHelper: &noHeadersHelper,
+			Sandbox: &SettingsSandbox{
+				AllowNewRepositories:             &allowNewRepos,
+				AllowManagedExcludedCommandsOnly: &managedOnly,
+				Credentials: &SettingsSandboxCredentials{
+					Preset: SettingsSandboxCredentialsPresetStandard,
+				},
+			},
+		}),
+		WithPermissionMode(PermissionModeBypassAll),
+		WithAllowDangerouslySkipPermissions(true),
+		WithMaxTurns(3),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	var result *ResultMessage
+	for msg := range client.Query(ctx, prompt) {
+		if m, ok := msg.(ResultMessage); ok {
+			result = &m
+		}
+	}
+	require.NotNil(t, result, "the CLI must start and finish a turn")
+	assert.False(t, result.IsError, "settings must not fault the run")
+	assert.FileExists(t, marker, "the scripted command must run")
+}
