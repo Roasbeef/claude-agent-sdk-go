@@ -635,6 +635,8 @@ func (p *Protocol) handleHookCallback(ctx context.Context, req ControlRequest) S
 		AgentID:        getString(inputData, "agent_id"),
 		AgentType:      getString(inputData, "agent_type"),
 		Effort:         getHookEffort(inputData),
+		Model:          getString(inputData, "model"),
+		ContextWindow:  getHookContextWindow(inputData),
 	}
 
 	// Build hook input based on type.
@@ -1223,6 +1225,8 @@ func (p *Protocol) handleSDKHookCallback(ctx context.Context, req SDKControlRequ
 		AgentID:        getString(hookInput, "agent_id"),
 		AgentType:      getString(hookInput, "agent_type"),
 		Effort:         getHookEffort(hookInput),
+		Model:          getString(hookInput, "model"),
+		ContextWindow:  getHookContextWindow(hookInput),
 	}
 
 	// Build hook input based on hook_event_name.
@@ -1875,6 +1879,20 @@ func getHookEffort(m map[string]interface{}) *HookEffort {
 	}
 
 	return &HookEffort{Level: EffortLevel(level)}
+}
+
+func getHookContextWindow(m map[string]interface{}) *HookContextWindow {
+	window, ok := m["context_window"].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+
+	size, ok := window["context_window_size"].(float64)
+	if !ok {
+		return nil
+	}
+
+	return &HookContextWindow{ContextWindowSize: int(size)}
 }
 
 func marshalJSON(v interface{}) []byte {
