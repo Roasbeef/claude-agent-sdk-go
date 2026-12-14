@@ -1374,6 +1374,67 @@ func TestIntegrationBaseHookInputEffort(t *testing.T) {
 	}, capturedEffort.Level)
 }
 
+// TestIntegrationBaseHookInputModelContextWindow has a scripted model call
+// Bash and checks that the PreToolUse hook input names the model in use and
+// its context window (sdk.d.ts v0.3.346 L222-L231). The scripted API needs no
+// credentials.
+func TestIntegrationBaseHookInputModelContextWindow(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.346")
+
+	const (
+		prompt    = "Hook model probe: run the command."
+		toolUseID = "toolu_hook_model_probe"
+	)
+	marker := filepath.Join(t.TempDir(), "ran")
+	api := scriptedMessagesAPI(t, prompt, toolUseID, "touch "+marker)
+
+	var (
+		mu  sync.Mutex
+		got *BaseHookInput
+	)
+	preToolUse := func(ctx context.Context, input HookInput) (HookResult, error) {
+		base := input.Base()
+		mu.Lock()
+		got = &base
+		mu.Unlock()
+		return HookResult{Continue: true}, nil
+	}
+
+	opts := append(isolatedClientOptions(t),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+		}),
+		WithPermissionMode(PermissionModeBypassAll),
+		WithAllowDangerouslySkipPermissions(true),
+		WithHooks(map[HookType][]HookConfig{
+			HookTypePreToolUse: {{Matcher: "Bash", Callback: preToolUse}},
+		}),
+		WithMaxTurns(3),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	for msg := range client.Query(ctx, prompt) {
+		_ = msg
+	}
+	assert.FileExists(t, marker, "the scripted command must run")
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.NotNil(t, got, "PreToolUse hook never fired")
+	t.Logf("model=%q context_window=%+v", got.Model, got.ContextWindow)
+	assert.NotEmpty(t, got.Model)
+	require.NotNil(t, got.ContextWindow)
+	assert.Positive(t, got.ContextWindow.ContextWindowSize)
+}
+
 // TestIntegrationBaseHookInputPromptID checks that the CLI populates
 // BaseHookInput.prompt_id on hook callbacks — the UUID correlating a user
 // prompt with its subsequent events (sdk.d.ts v0.3.201).
@@ -7325,6 +7386,79 @@ func TestIntegrationPermissionDenialToolUseID(t *testing.T) {
 	assert.Equal(t, "Bash", denial.ToolName)
 	assert.Equal(t, toolUseID, denial.ToolUseID)
 	t.Logf("auto_mode_unchecked=%q", denial.AutoModeUnchecked)
+}
+
+// TestIntegrationAskWhenAutoModeCannotCheck runs a scripted Bash call in auto
+// mode with AskWhenAutoModeCannotCheck set (sdk.d.ts v0.3.346 L2015). The
+// scripted API answers auto mode's safety check with an error, so the check
+// fails rather than being unavailable, and the option's contract is that a
+// failed check still refuses: CanUseTool must not see the call, and the
+// denial says no_verdict. The unavailable-check path, where CanUseTool gets
+// the call marked AutoModeUnchecked, needs a session the CLI decides has no
+// check at all, which a fake Messages API doesn't produce; the protocol unit
+// tests cover that field. This test would pass without the option too: it
+// only guards that the option doesn't widen to failed checks, and
+// TestProtocolInitializeOptions covers the initialize wiring.
+func TestIntegrationAskWhenAutoModeCannotCheck(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.346")
+
+	const (
+		prompt    = "Auto mode unchecked probe: run the command."
+		toolUseID = "toolu_auto_unchecked_probe"
+	)
+	marker := filepath.Join(t.TempDir(), "ran")
+	api := scriptedMessagesAPI(t, prompt, toolUseID, "touch "+marker)
+
+	var asked atomic.Int32
+	opts := append(isolatedClientOptions(t),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+		}),
+		// Auto mode isn't offered on the SDK's default model.
+		WithModel("claude-opus-4-7"),
+		WithPermissionMode(PermissionModeAuto),
+		WithAskWhenAutoModeCannotCheck(true),
+		WithCanUseTool(func(ctx context.Context,
+			req ToolPermissionRequest) PermissionResult {
+
+			asked.Add(1)
+			return PermissionAllow{}
+		}),
+		WithMaxTurns(3),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	var (
+		mode   PermissionMode
+		result *ResultMessage
+	)
+	for msg := range client.Query(ctx, prompt) {
+		switch m := msg.(type) {
+		case SystemMessage:
+			if m.Subtype == "init" {
+				mode = m.PermissionMode
+			}
+		case ResultMessage:
+			result = &m
+		}
+	}
+	require.NotNil(t, result, "no result message")
+	require.Equal(t, PermissionModeAuto, mode, "auto mode must engage")
+
+	assert.Zero(t, asked.Load(), "a failed check must not reach CanUseTool")
+	assert.NoFileExists(t, marker, "the refused command must not run")
+	require.Len(t, result.PermissionDenials, 1)
+	denial := result.PermissionDenials[0]
+	assert.Equal(t, toolUseID, denial.ToolUseID)
+	assert.Equal(t, AutoModeUncheckedNoVerdict, denial.AutoModeUnchecked)
 }
 
 // TestIntegrationReloadPluginsRefuseIfBusy holds a turn open with a

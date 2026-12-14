@@ -444,6 +444,20 @@ func TestProtocolInitializeOptions(t *testing.T) {
 			unexpected: []string{"perTaskStopAffordance"},
 		},
 		{
+			name: "ask when auto mode cannot check wired through",
+			configure: func(opts *Options) {
+				WithAskWhenAutoModeCannotCheck(true)(opts)
+			},
+			expected: map[string]interface{}{
+				"askWhenAutoModeCannotCheck": true,
+			},
+		},
+		{
+			name:       "unset ask when auto mode cannot check omits key",
+			configure:  func(opts *Options) {},
+			unexpected: []string{"askWhenAutoModeCannotCheck"},
+		},
+		{
 			name: "sdk mcp server timeout wired through",
 			configure: func(opts *Options) {
 				timeout := 45000
@@ -6198,4 +6212,196 @@ func TestSendMessageVerbatimPrompts(t *testing.T) {
 			assert.JSONEq(t, `true`, string(got["client_composed"]))
 		})
 	}
+}
+
+// TestProtocolPermissionAutoModeUnchecked covers non_blocking and
+// auto_mode_unchecked on both permission paths, decoding the SDK path from
+// wire JSON so a json tag typo can't hide behind a hand-built struct.
+func TestProtocolPermissionAutoModeUnchecked(t *testing.T) {
+	capture := func(into *PermissionContext) *Options {
+		opts := NewOptions()
+		opts.CanUseTool = func(
+			ctx context.Context, req ToolPermissionRequest,
+		) PermissionResult {
+			*into = req.Context
+			return PermissionAllow{}
+		}
+		return opts
+	}
+
+	t.Run("legacy control_request path", func(t *testing.T) {
+		var captured PermissionContext
+		protocol := NewProtocol(nil, capture(&captured))
+
+		resp := protocol.handlePermissionRequest(context.Background(), ControlRequest{
+			Type:      "control",
+			Subtype:   "can_use_tool",
+			RequestID: "req_1",
+			Payload: map[string]interface{}{
+				"tool_name":           "Bash",
+				"tool_use_id":         "tool_1",
+				"input":               map[string]interface{}{},
+				"non_blocking":        true,
+				"auto_mode_unchecked": true,
+			},
+		})
+
+		require.Equal(t, "success", resp.Response.Subtype)
+		assert.True(t, captured.NonBlocking)
+		assert.True(t, captured.AutoModeUnchecked)
+	})
+
+	t.Run("sdk control_request path", func(t *testing.T) {
+		var req SDKControlRequest
+		require.NoError(t, json.Unmarshal([]byte(`{
+			"type": "control_request",
+			"request_id": "sdk_req_1",
+			"request": {
+				"subtype": "can_use_tool",
+				"tool_name": "Bash",
+				"tool_use_id": "tool_1",
+				"input": {},
+				"non_blocking": true,
+				"auto_mode_unchecked": true
+			}
+		}`), &req))
+
+		var captured PermissionContext
+		protocol := NewProtocol(nil, capture(&captured))
+		resp := protocol.handleSDKPermissionRequest(context.Background(), req)
+
+		require.Equal(t, "success", resp.Response.Subtype)
+		assert.True(t, captured.NonBlocking)
+		assert.True(t, captured.AutoModeUnchecked)
+	})
+
+	t.Run("absent fields stay false", func(t *testing.T) {
+		var captured PermissionContext
+		protocol := NewProtocol(nil, capture(&captured))
+
+		resp := protocol.handleSDKPermissionRequest(context.Background(), SDKControlRequest{
+			Type:      "control_request",
+			RequestID: "sdk_req_2",
+			Request: SDKControlRequestBody{
+				Subtype:  "can_use_tool",
+				ToolName: "Read",
+				Input:    map[string]interface{}{},
+			},
+		})
+
+		require.Equal(t, "success", resp.Response.Subtype)
+		assert.False(t, captured.NonBlocking)
+		assert.False(t, captured.AutoModeUnchecked)
+	})
+}
+
+// TestBaseHookInputModelContextWindow covers the model and context window
+// added to BaseHookInput in TS SDK v0.3.346, through both hook-input
+// builders.
+func TestBaseHookInputModelContextWindow(t *testing.T) {
+	payload := func(eventKey string, window bool) map[string]interface{} {
+		m := map[string]interface{}{
+			eventKey:    "PreToolUse",
+			"tool_name": "Read",
+			"model":     "claude-opus-5-5[1m]",
+		}
+		if window {
+			m["context_window"] = map[string]interface{}{
+				"context_window_size": float64(1000000),
+			}
+		}
+		return m
+	}
+
+	newProtocol := func(got *HookInput) *Protocol {
+		runner := NewMockSubprocessRunner()
+		opts := NewOptions()
+		p := NewProtocol(NewSubprocessTransportWithRunner(runner, opts), opts)
+		p.hookCallbacks["hook_pre"] = func(
+			ctx context.Context, input HookInput,
+		) (HookResult, error) {
+			*got = input
+			return HookResult{Continue: true}, nil
+		}
+		return p
+	}
+
+	legacy := func(t *testing.T, window bool) BaseHookInput {
+		var got HookInput
+		resp := newProtocol(&got).handleHookCallback(
+			context.Background(), ControlRequest{
+				Type:      "control",
+				Subtype:   "hook_callback",
+				RequestID: "req_pre",
+				Payload: map[string]interface{}{
+					"callback_id": "hook_pre",
+					"input":       payload("hook_event", window),
+				},
+			},
+		)
+		require.Equal(t, "success", resp.Response.Subtype)
+		require.IsType(t, PreToolUseInput{}, got)
+		return got.Base()
+	}
+
+	sdk := func(t *testing.T, window bool) BaseHookInput {
+		var got HookInput
+		resp := newProtocol(&got).handleSDKHookCallback(
+			context.Background(), SDKControlRequest{
+				Type:      "control_request",
+				RequestID: "req_pre",
+				Request: SDKControlRequestBody{
+					Subtype:    "hook_callback",
+					CallbackID: "hook_pre",
+					Input:      payload("hook_event_name", window),
+				},
+			},
+		)
+		require.Equal(t, "success", resp.Response.Subtype)
+		require.IsType(t, PreToolUseInput{}, got)
+		return got.Base()
+	}
+
+	for name, build := range map[string]func(*testing.T, bool) BaseHookInput{
+		"legacy builder": legacy,
+		"sdk builder":    sdk,
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := build(t, true)
+			assert.Equal(t, "claude-opus-5-5[1m]", base.Model)
+			require.NotNil(t, base.ContextWindow)
+			assert.Equal(t, 1000000, base.ContextWindow.ContextWindowSize)
+
+			base = build(t, false)
+			assert.Equal(t, "claude-opus-5-5[1m]", base.Model)
+			assert.Nil(t, base.ContextWindow)
+		})
+	}
+	// SessionStart has its own model pointer that shadows the base field;
+	// the builders must fill both, and the CLI sends no window there.
+	t.Run("session start fills both models", func(t *testing.T) {
+		var got HookInput
+		resp := newProtocol(&got).handleSDKHookCallback(
+			context.Background(), SDKControlRequest{
+				Type:      "control_request",
+				RequestID: "req_ss",
+				Request: SDKControlRequestBody{
+					Subtype:    "hook_callback",
+					CallbackID: "hook_pre",
+					Input: map[string]interface{}{
+						"hook_event_name": "SessionStart",
+						"source":          "startup",
+						"model":           "claude-opus-5-5",
+					},
+				},
+			},
+		)
+		require.Equal(t, "success", resp.Response.Subtype)
+		in, ok := got.(SessionStartInput)
+		require.True(t, ok)
+		require.NotNil(t, in.Model)
+		assert.Equal(t, "claude-opus-5-5", *in.Model)
+		assert.Equal(t, "claude-opus-5-5", in.Base().Model)
+		assert.Nil(t, in.Base().ContextWindow)
+	})
 }

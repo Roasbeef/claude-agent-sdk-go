@@ -190,6 +190,17 @@ type Options struct {
 	// do not change it (sdk.d.ts v0.3.251 L1667).
 	PerTaskStopAffordance *bool
 
+	// AskWhenAutoModeCannotCheck routes a call to CanUseTool, marked
+	// PermissionContext.AutoModeUnchecked, where auto mode's safety check
+	// isn't available (behind a gateway that drops it, say), instead of
+	// refusing it. Set it only if a person answers: a CanUseTool that allows
+	// everything runs the call with no check at all. Calls stay refused when
+	// the check fails or times out, and under auto mode deny rules. Needs
+	// CanUseTool. First-attached-client wins on multi-client sessions; later
+	// initializes, including Reinitialize, do not change it (sdk.d.ts
+	// v0.3.346 L2015, L5277).
+	AskWhenAutoModeCannotCheck *bool
+
 	// GetHostAuthToken handles host-auth-token refresh requests from the CLI.
 	// If unset, the SDK replies with an error response.
 	GetHostAuthToken GetHostAuthTokenFunc
@@ -2676,6 +2687,15 @@ func WithPerTaskStopAffordance(enabled bool) Option {
 	}
 }
 
+// WithAskWhenAutoModeCannotCheck sends calls auto mode could not check to
+// CanUseTool instead of refusing them. See
+// Options.AskWhenAutoModeCannotCheck.
+func WithAskWhenAutoModeCannotCheck(enabled bool) Option {
+	return func(o *Options) {
+		o.AskWhenAutoModeCannotCheck = &enabled
+	}
+}
+
 // WithGetHostAuthToken registers a callback that refreshes host auth tokens on
 // CLI request.
 //
@@ -3122,6 +3142,15 @@ type PermissionContext struct {
 	// and takes no digit shortcut. Hosts rendering approve options must not
 	// pre-select approve (sdk.d.ts v0.3.251 L4079).
 	DefaultToNo bool
+	// NonBlocking is true when Claude doesn't wait for the answer, as for a
+	// call auto mode blocked in a turn that has since ended. A host can leave
+	// its message box (the input) in place.
+	NonBlocking bool
+	// AutoModeUnchecked is true when auto mode's safety check did not run for
+	// this call; see Options.AskWhenAutoModeCannotCheck. Show it to a person.
+	// An allow covers this call only; Claude Code saves no permission rule
+	// from it.
+	AutoModeUnchecked bool
 	// MatchedAskRule is set when a user-configured ask rule forced this prompt
 	// while the ask still carries the tool's own decision reason. Nil when no
 	// such rule applied. See MatchedAskRule (sdk.d.ts v0.3.215).
@@ -3361,6 +3390,14 @@ type HookEffort struct {
 	Level EffortLevel `json:"level"`
 }
 
+// HookContextWindow is the shape of BaseHookInput.context_window. The CLI
+// always sends the size inside it, so a window without one is dropped.
+type HookContextWindow struct {
+	// ContextWindowSize is the size of the model's context window, in
+	// tokens.
+	ContextWindowSize int `json:"context_window_size"`
+}
+
 // BaseHookInput contains common fields for all hook inputs.
 type BaseHookInput struct {
 	SessionID      string `json:"session_id"`
@@ -3380,6 +3417,17 @@ type BaseHookInput struct {
 	// SubagentStop, etc.) on a model that supports the effort parameter; absent
 	// for session-lifecycle hooks and models without effort support.
 	Effort *HookEffort `json:"effort,omitempty"`
+	// Model is the ID of the model in use, including any [1m] suffix. In a
+	// subagent it is the subagent's model. Present on events such as
+	// PreToolUse, PostToolUse, PermissionRequest, Stop and SubagentStop, and
+	// on SessionStart when known. On a SessionStartInput, read it through
+	// Base().Model or the SessionStartInput.Model pointer: the protocol fills
+	// both, but a plain json.Unmarshal into SessionStartInput fills only the
+	// pointer, which shadows this field.
+	Model string `json:"model,omitempty"`
+	// ContextWindow describes Model's context window. Present on the same
+	// events as Model, except SessionStart.
+	ContextWindow *HookContextWindow `json:"context_window,omitempty"`
 }
 
 // ConfigChangeInput contains data for ConfigChange hooks.

@@ -181,27 +181,28 @@ func (p *Protocol) doInitialize(ctx context.Context, first bool) error {
 		Type:      "control_request",
 		RequestID: requestID,
 		Request: SDKControlRequestBody{
-			Subtype:                "initialize",
-			Hooks:                  hooks,
-			SDKMCPServers:          sdkMcpServers,
-			SDKMCPServerConfigs:    sdkMcpServerConfigs,
-			MCPServers:             mcpServers,
-			SystemPrompt:           systemPrompt,
-			AppendSystemPrompt:     appendSystemPrompt,
-			SystemPromptSnapshot:   p.options.SystemPromptSnapshot,
-			PlanModeInstructions:   p.options.PlanModeInstructions,
-			ExcludeDynamicSections: excludeDynamicSections,
-			Agents:                 agents,
-			Title:                  p.options.Title,
-			Skills:                 p.options.Skills,
-			PromptSuggestions:      p.options.PromptSuggestions,
-			AgentProgressSummaries: p.options.AgentProgressSummaries,
-			ForwardSubagentText:    p.options.ForwardSubagentText,
-			ToolAliases:            p.options.ToolAliases,
-			SupportedDialogKinds:   p.options.SupportedDialogKinds,
-			PerTaskStopAffordance:  p.options.PerTaskStopAffordance,
-			Plugins:                plugins,
-			Settings:               settings,
+			Subtype:                    "initialize",
+			Hooks:                      hooks,
+			SDKMCPServers:              sdkMcpServers,
+			SDKMCPServerConfigs:        sdkMcpServerConfigs,
+			MCPServers:                 mcpServers,
+			SystemPrompt:               systemPrompt,
+			AppendSystemPrompt:         appendSystemPrompt,
+			SystemPromptSnapshot:       p.options.SystemPromptSnapshot,
+			PlanModeInstructions:       p.options.PlanModeInstructions,
+			ExcludeDynamicSections:     excludeDynamicSections,
+			Agents:                     agents,
+			Title:                      p.options.Title,
+			Skills:                     p.options.Skills,
+			PromptSuggestions:          p.options.PromptSuggestions,
+			AgentProgressSummaries:     p.options.AgentProgressSummaries,
+			ForwardSubagentText:        p.options.ForwardSubagentText,
+			ToolAliases:                p.options.ToolAliases,
+			SupportedDialogKinds:       p.options.SupportedDialogKinds,
+			PerTaskStopAffordance:      p.options.PerTaskStopAffordance,
+			AskWhenAutoModeCannotCheck: p.options.AskWhenAutoModeCannotCheck,
+			Plugins:                    plugins,
+			Settings:                   settings,
 		},
 	}
 
@@ -449,6 +450,8 @@ func (p *Protocol) handlePermissionRequest(ctx context.Context, req ControlReque
 	requiresUserInteraction, _ := req.Payload["requires_user_interaction"].(bool)
 	suppressAlwaysAllowRule, _ := req.Payload["suppress_always_allow_rule"].(bool)
 	defaultToNo, _ := req.Payload["default_to_no"].(bool)
+	nonBlocking, _ := req.Payload["non_blocking"].(bool)
+	autoModeUnchecked, _ := req.Payload["auto_mode_unchecked"].(bool)
 	matchedAskRule := parseMatchedAskRule(req.Payload["matched_ask_rule"])
 	mcpServer := parseMCPServerProvenance(req.Payload["mcp_server"])
 
@@ -462,6 +465,8 @@ func (p *Protocol) handlePermissionRequest(ctx context.Context, req ControlReque
 			RequiresUserInteraction: requiresUserInteraction,
 			SuppressAlwaysAllowRule: suppressAlwaysAllowRule,
 			DefaultToNo:             defaultToNo,
+			NonBlocking:             nonBlocking,
+			AutoModeUnchecked:       autoModeUnchecked,
 			MatchedAskRule:          matchedAskRule,
 			MCPServer:               mcpServer,
 		},
@@ -656,6 +661,8 @@ func (p *Protocol) handleHookCallback(ctx context.Context, req ControlRequest) S
 		AgentID:        getString(inputData, "agent_id"),
 		AgentType:      getString(inputData, "agent_type"),
 		Effort:         getHookEffort(inputData),
+		Model:          getString(inputData, "model"),
+		ContextWindow:  getHookContextWindow(inputData),
 	}
 
 	// Build hook input based on type.
@@ -1164,6 +1171,8 @@ func (p *Protocol) handleSDKPermissionRequest(ctx context.Context, req SDKContro
 			RequiresUserInteraction: req.Request.RequiresUserInteraction,
 			SuppressAlwaysAllowRule: req.Request.SuppressAlwaysAllowRule,
 			DefaultToNo:             req.Request.DefaultToNo,
+			NonBlocking:             req.Request.NonBlocking,
+			AutoModeUnchecked:       req.Request.AutoModeUnchecked,
 			MatchedAskRule:          req.Request.MatchedAskRule,
 			MCPServer:               req.Request.MCPServer,
 		},
@@ -1242,6 +1251,8 @@ func (p *Protocol) handleSDKHookCallback(ctx context.Context, req SDKControlRequ
 		AgentID:        getString(hookInput, "agent_id"),
 		AgentType:      getString(hookInput, "agent_type"),
 		Effort:         getHookEffort(hookInput),
+		Model:          getString(hookInput, "model"),
+		ContextWindow:  getHookContextWindow(hookInput),
 	}
 
 	// Build hook input based on hook_event_name.
@@ -1894,6 +1905,20 @@ func getHookEffort(m map[string]interface{}) *HookEffort {
 	}
 
 	return &HookEffort{Level: EffortLevel(level)}
+}
+
+func getHookContextWindow(m map[string]interface{}) *HookContextWindow {
+	window, ok := m["context_window"].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+
+	size, ok := window["context_window_size"].(float64)
+	if !ok {
+		return nil
+	}
+
+	return &HookContextWindow{ContextWindowSize: int(size)}
 }
 
 func marshalJSON(v interface{}) []byte {

@@ -844,7 +844,7 @@ func TestParseMessageResultMessage(t *testing.T) {
 
 // TestParseMessageResultPermissionDenials covers SDKPermissionDenial's
 // tool_use_id (sdk.d.ts v0.3.337 L6349) and the auto_mode_unchecked marker
-// (L6351).
+// (L6351), including v0.3.346's nobody_to_ask (L6513).
 func TestParseMessageResultPermissionDenials(t *testing.T) {
 	msg, err := ParseMessage([]byte(`{
 		"type": "result",
@@ -855,13 +855,15 @@ func TestParseMessageResultPermissionDenials(t *testing.T) {
 			 "tool_input": {"command": "rm -rf build"},
 			 "auto_mode_unchecked": "no_verdict"},
 			{"tool_name": "Write", "tool_use_id": "toolu_2",
-			 "tool_input": {"file_path": "/etc/hosts"}}
+			 "tool_input": {"file_path": "/etc/hosts"}},
+			{"tool_name": "Edit", "tool_use_id": "toolu_3",
+			 "tool_input": {}, "auto_mode_unchecked": "nobody_to_ask"}
 		]
 	}`))
 	require.NoError(t, err)
 	result, ok := msg.(ResultMessage)
 	require.True(t, ok)
-	require.Len(t, result.PermissionDenials, 2)
+	require.Len(t, result.PermissionDenials, 3)
 
 	first := result.PermissionDenials[0]
 	assert.Equal(t, "Bash", first.ToolName)
@@ -872,6 +874,9 @@ func TestParseMessageResultPermissionDenials(t *testing.T) {
 	second := result.PermissionDenials[1]
 	assert.Equal(t, "toolu_2", second.ToolUseID)
 	assert.Empty(t, second.AutoModeUnchecked)
+
+	assert.Equal(t, AutoModeUncheckedNobodyToAsk,
+		result.PermissionDenials[2].AutoModeUnchecked)
 }
 
 func TestParseMessageResultMessageOriginPeer(t *testing.T) {
