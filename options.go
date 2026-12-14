@@ -2310,16 +2310,21 @@ const (
 	// process confirms it took the settings, so no prompt or control request
 	// runs under settings it didn't apply.
 	//
-	// A launch given --sdk-url through ExtraArgs keeps --settings. Claude
-	// Code refuses a --settings of your own in ExtraArgs beside settings on
-	// stdin. A custom Transport only gets Settings in the initialize request
+	// A launch given --sdk-url through ExtraArgs keeps --settings. Use
+	// SettingsDeliveryArgv for launches that end under this delivery: --bg
+	// or --worktree --tmux in ExtraArgs (the settings go unread), and a
+	// --settings of your own in ExtraArgs, which Claude Code refuses beside
+	// settings on stdin. A custom Transport only gets Settings in the initialize request
 	// under this delivery, and must then launch the CLI with
 	// --initialize-fields=settings and --await-initialize itself.
 	SettingsDeliveryInitialize SettingsDelivery = "initialize"
 )
 
 // usesInitializeSettingsDelivery reports whether Settings travel in the
-// initialize request. A settings file path always stays on argv.
+// initialize request. A settings file path always stays on argv. The TS SDK
+// merges its sandbox option into these same settings; whatever makes
+// Options.Sandbox reach the CLI (#301) has to do the same on both paths,
+// since the CLI refuses a --settings flag beside settings on stdin.
 func (o *Options) usesInitializeSettingsDelivery() bool {
 	return o.SettingsDelivery == SettingsDeliveryInitialize &&
 		o.Settings != nil && o.SettingsPath == "" && !o.hasSDKURLArg()

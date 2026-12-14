@@ -1726,13 +1726,19 @@ func (s *Stream) InitializationResult() (*SDKControlInitializeResponse, error) {
 // With a HookConfig set to HookOnFailureBlock it fails with
 // *ErrHookBlockNotHonored when the reply does not say the CLI honors it,
 // and closes the client and this stream the way the TS SDK tears its query
-// down: carrying on would run with block hooks that do not block. Messages
-// then ends without an error of its own.
+// down: carrying on would run with block hooks that do not block. Under
+// SettingsDeliveryInitialize it fails with *ErrSettingsNotDelivered, and
+// closes both the same way, when the answering process doesn't confirm the
+// settings, as when a different process than the one launched with them
+// answers after a reattach. Messages then ends without an error of its own.
 func (s *Stream) Reinitialize(ctx context.Context) (*SDKControlInitializeResponse, error) {
 	initResp, err := s.client.protocol.Reinitialize(ctx)
 	if err != nil {
-		var notHonored *ErrHookBlockNotHonored
-		if errors.As(err, &notHonored) {
+		var (
+			notHonored   *ErrHookBlockNotHonored
+			notDelivered *ErrSettingsNotDelivered
+		)
+		if errors.As(err, &notHonored) || errors.As(err, &notDelivered) {
 			_ = s.Close()
 			_ = s.client.Close()
 		}

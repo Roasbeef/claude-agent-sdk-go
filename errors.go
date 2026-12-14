@@ -188,9 +188,9 @@ func (e *ErrSettingsNotDelivered) Error() string {
 	}
 	return "this Claude Code" + version + " did not confirm the settings " +
 		"sent in the initialize request, so the session was ended; update " +
-		"it if it is older than 2.1.327, check that no wrapper changes the " +
-		"launch flags or the initialize request, or set SettingsDelivery " +
-		"to SettingsDeliveryArgv"
+		"it if it is older than this SDK expects, check that no wrapper " +
+		"changes the launch flags or the initialize request, or set " +
+		"SettingsDelivery to SettingsDeliveryArgv"
 }
 
 // ErrInvalidConfiguration indicates that client configuration is invalid.

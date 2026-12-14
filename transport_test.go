@@ -2708,7 +2708,7 @@ func TestSubprocessTransportMCPServersDelivery(t *testing.T) {
 	}
 }
 
-// Plugins and MCP servers can both ride the initialize request; the launch
+// Plugins, MCP servers and settings can all ride the initialize request; the launch
 // must still carry --await-initialize exactly once.
 func TestSubprocessTransportMCPServersAndPluginsInitialize(t *testing.T) {
 	runner := NewMockSubprocessRunner()
@@ -2717,12 +2717,15 @@ func TestSubprocessTransportMCPServersAndPluginsInitialize(t *testing.T) {
 		Plugins:            []PluginConfig{{Type: PluginTypeLocal, Path: "/plugins/lint"}},
 		MCPServersDelivery: MCPServersDeliveryInitialize,
 		MCPServers:         map[string]MCPServerConfig{"local": {Command: "foo"}},
+		SettingsDelivery:   SettingsDeliveryInitialize,
+		Settings:           &Settings{Model: "claude-opus-5-5"},
 	}
 
 	transport := NewSubprocessTransportWithRunner(runner, opts)
 	require.NoError(t, transport.Connect(context.Background()))
 	defer transport.Close()
 
+	assert.Contains(t, runner.StartArgs, "--initialize-fields=settings")
 	count := 0
 	for _, arg := range runner.StartArgs {
 		if arg == "--await-initialize" {
