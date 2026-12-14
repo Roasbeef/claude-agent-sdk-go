@@ -475,6 +475,18 @@ type Settings struct {
 	AWSCredentialExport string `json:"awsCredentialExport,omitempty"`
 	AWSAuthRefresh      string `json:"awsAuthRefresh,omitempty"`
 	GCPAuthRefresh      string `json:"gcpAuthRefresh,omitempty"`
+	// CustomHeadersHelper is a command that prints a JSON object of HTTP
+	// headers to add to model requests; from MDM or the managed settings
+	// file it also adds them to sign-in, token refresh and settings requests
+	// to a Claude apps gateway. It reruns in the background every 5 minutes
+	// (CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS), and requests wait for a
+	// fresh run just before a JWT it printed expires and after a 401 or 403.
+	// Its headers override ANTHROPIC_CUSTOM_HEADERS, and a run that prints
+	// Authorization, Host, x-api-key, If-* or anthropic-* headers fails.
+	// Honored from managed and user settings only. A pointer because an
+	// empty string is meaningful: in --settings it turns off one from user
+	// settings (sdk.d.ts v0.3.346 L7981).
+	CustomHeadersHelper *string `json:"customHeadersHelper,omitempty"`
 	// PolicyHelper configures the admin-controlled policy executable invoked at startup to compute managed settings. Honored only from policy sources. Mirrors sdk.d.ts v0.3.150 L3993.
 	PolicyHelper      *SettingsPolicyHelper   `json:"policyHelper,omitempty"`
 	FileSuggestion    *SettingsFileSuggestion `json:"fileSuggestion,omitempty"`
@@ -808,6 +820,14 @@ type Settings struct {
 	// Enforced client-side, so an effort supplied through
 	// CLAUDE_CODE_EXTRA_BODY is not clamped (sdk.d.ts v0.3.270 L8329).
 	MaxEffortLevel EffortLevel `json:"maxEffortLevel,omitempty"`
+	// LockedEffortLevel is an effort level people cannot change: it applies
+	// instead of /effort, --effort, CLAUDE_CODE_EFFORT_LEVEL, EffortLevel and
+	// the effort of skills and agents. A lower MaxEffortLevel in managed
+	// settings or --settings still applies, and a model without the level
+	// runs at the nearest one it has. "max" is not a member. Read from
+	// managed settings only, and CLAUDE_CODE_EXTRA_BODY is not covered
+	// (sdk.d.ts v0.3.346 L10404).
+	LockedEffortLevel EffortLevel `json:"lockedEffortLevel,omitempty"`
 	// ModelSettings holds per-model settings keyed by canonical model name —
 	// the per-model twin of EffortLevel above. Note the ceiling differs: a
 	// persisted per-model effort tops out at "xhigh", where the init message's
@@ -1273,8 +1293,13 @@ type SettingsPermissions struct {
 	// answer from a PermissionRequest hook instead. Read from user settings,
 	// --settings and managed settings; true in any of them wins (sdk.d.ts
 	// v0.3.319 L7330).
-	DenyInsteadOfPrompting *bool                  `json:"denyInsteadOfPrompting,omitempty"`
-	Extra                  map[string]interface{} `json:"-"`
+	DenyInsteadOfPrompting *bool `json:"denyInsteadOfPrompting,omitempty"`
+	// WebFetchAllowRulesSkipAsk, with "WebFetch" in the managed Ask rules,
+	// fetches a site in the managed Allow rules (such as
+	// "WebFetch(domain:example.com)") without asking; every other site still
+	// asks. Managed settings only (sdk.d.ts v0.3.346 L8156).
+	WebFetchAllowRulesSkipAsk *bool                  `json:"webFetchAllowRulesSkipAsk,omitempty"`
+	Extra                     map[string]interface{} `json:"-"`
 }
 
 func (p SettingsPermissions) MarshalJSON() ([]byte, error) {
@@ -1939,10 +1964,26 @@ type SettingsSandbox struct {
 	// sandbox always protects, and plant code that later runs outside it.
 	// Default false. True is ignored from project settings (sdk.d.ts
 	// v0.3.310 L9181).
-	AllowNestedUserNamespaces    *bool                   `json:"allowNestedUserNamespaces,omitempty"`
-	EnableWeakerNetworkIsolation *bool                   `json:"enableWeakerNetworkIsolation,omitempty"`
-	ExcludedCommands             []string                `json:"excludedCommands,omitempty"`
-	Ripgrep                      *SettingsSandboxRipgrep `json:"ripgrep,omitempty"`
+	AllowNestedUserNamespaces    *bool    `json:"allowNestedUserNamespaces,omitempty"`
+	EnableWeakerNetworkIsolation *bool    `json:"enableWeakerNetworkIsolation,omitempty"`
+	ExcludedCommands             []string `json:"excludedCommands,omitempty"`
+	// AllowManagedExcludedCommandsOnly, set in managed settings, makes only
+	// the managed ExcludedCommands count: entries from user, project, local
+	// and --settings sources are ignored and /sandbox exclude is refused. It
+	// neither turns the sandbox on nor closes dangerouslyDisableSandbox; to
+	// require the sandbox, also set Enabled and FailIfUnavailable to true
+	// and AllowUnsandboxedCommands to false (sdk.d.ts v0.3.346 L10292).
+	AllowManagedExcludedCommandsOnly *bool `json:"allowManagedExcludedCommandsOnly,omitempty"`
+	// AllowNewRepositories (macOS only) lets sandboxed commands clone or
+	// create a git repository in a new folder, in the working directory or
+	// one folder down, excluding dot folders. The sandbox otherwise stops
+	// them, since it keeps git hooks and config there read-only. It REDUCES
+	// security: hooks and config in deeper folders, and files such as
+	// .mcp.json in folders with no repository, are protected less well.
+	// Default false. Ignored from project settings (sdk.d.ts v0.3.346
+	// L10278).
+	AllowNewRepositories *bool                   `json:"allowNewRepositories,omitempty"`
+	Ripgrep              *SettingsSandboxRipgrep `json:"ripgrep,omitempty"`
 	// BwrapPath is the absolute path to the bwrap (bubblewrap) binary on
 	// Linux/WSL. Overrides auto-detection via PATH. Honored only from
 	// admin-controlled managed settings. Mirrors sdk.d.ts v0.3.150 L5133.
@@ -1966,6 +2007,22 @@ type SettingsSandbox struct {
 	Extra       map[string]interface{}      `json:"-"`
 }
 
+// SettingsSandboxCredentialsPreset selects the built-in list of credential
+// stores the sandbox keeps unreadable.
+type SettingsSandboxCredentialsPreset string
+
+const (
+	// SettingsSandboxCredentialsPresetStandard denies the known stores as
+	// filesystem.denyRead would, so filesystem.allowRead can open one again;
+	// ~/.ssh's known_hosts, allowed_signers and *.pub files stay readable. In
+	// managed settings it also keeps users from setting
+	// filesystem.disabled. Environment variables, the macOS Keychain and
+	// Windows Credential Manager are not covered.
+	SettingsSandboxCredentialsPresetStandard SettingsSandboxCredentialsPreset = "standard"
+	// SettingsSandboxCredentialsPresetNone turns the list off.
+	SettingsSandboxCredentialsPresetNone SettingsSandboxCredentialsPreset = "none"
+)
+
 // SettingsSandboxCredentials configures credential protection inside the
 // sandbox.
 type SettingsSandboxCredentials struct {
@@ -1974,6 +2031,15 @@ type SettingsSandboxCredentials struct {
 	// sandbox (whole-file, or per-Extract capture) and injects the real value
 	// at the proxy. On macOS and Windows "mask" degrades to "deny".
 	Files []SettingsSandboxCredentialFile `json:"files,omitempty"`
+	// Preset says whether sandboxed commands are kept from reading the
+	// known credential stores (SSH, AWS, Google Cloud, Azure, Okta, Vault,
+	// Terraform, GnuPG and Claude Code's sign-in tokens) in their default
+	// places. Empty leaves it unset, and the CLI then applies standard, but
+	// only an explicit standard in managed settings keeps users from setting
+	// filesystem.disabled. An unknown value makes the CLI reject the whole
+	// settings source. Ignored from project settings (sdk.d.ts v0.3.346
+	// L10150).
+	Preset SettingsSandboxCredentialsPreset `json:"preset,omitempty"`
 	// EnvVars are environment variables to protect. "deny" unsets the
 	// variable for sandboxed commands; "mask" substitutes a sentinel inside
 	// the sandbox and injects the real value at the proxy.
@@ -2183,8 +2249,9 @@ type SettingsSandboxFilesystem struct {
 	// commands get unrestricted host filesystem access; egress stays confined to
 	// network.allowedDomains. Ignored on native Windows. Intended for egress-
 	// control deployments. Honored only from user, managed/policy, or CLI
-	// (--settings) settings; project settings are ignored. Mirrors sdk.d.ts
-	// v0.3.220 L6205.
+	// (--settings) settings; project settings are ignored. A managed
+	// credentials preset of standard makes it managed-only. Mirrors sdk.d.ts
+	// v0.3.220 L6205 and v0.3.346 L10144.
 	Disabled *bool `json:"disabled,omitempty"`
 }
 

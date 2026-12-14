@@ -8227,3 +8227,67 @@ func TestIntegrationSettingsDeliveryInitialize(t *testing.T) {
 	require.Len(t, result.PermissionDenials, 1)
 	assert.Equal(t, toolUseID, result.PermissionDenials[0].ToolUseID)
 }
+
+// TestIntegrationSettingsV0_3_346RealCLI sends the v0.3.346 --settings
+// additions to CLI 2.1.346 and reads them back through get_settings. The
+// empty customHeadersHelper is the point of its *string: it has to survive
+// the CLI's merge as "" to turn off a helper from user settings.
+// lockedEffortLevel and webFetchAllowRulesSkipAsk are managed-only, and
+// inline --managed-settings filters both before they reach the policy tier,
+// so they get no live check here.
+func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.346")
+
+	allowNewRepos := false
+	managedOnly := true
+	noHeadersHelper := ""
+	opts := append(isolatedClientOptions(t),
+		WithSettings(Settings{
+			CustomHeadersHelper: &noHeadersHelper,
+			Sandbox: &SettingsSandbox{
+				AllowNewRepositories:             &allowNewRepos,
+				AllowManagedExcludedCommandsOnly: &managedOnly,
+				Credentials: &SettingsSandboxCredentials{
+					Preset: SettingsSandboxCredentialsPresetNone,
+				},
+			},
+		}),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	stream, err := client.Stream(ctx)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	resp, err := stream.sendSDKControlRequest(ctx, SDKControlRequestBody{
+		Subtype: "get_settings",
+	})
+	require.NoError(t, err)
+
+	raw, err := json.Marshal(resp.Response.Response)
+	require.NoError(t, err)
+	var got struct {
+		Effective Settings `json:"effective"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &got))
+
+	require.NotNil(t, got.Effective.CustomHeadersHelper,
+		"an empty customHeadersHelper must survive the merge")
+	assert.Equal(t, "", *got.Effective.CustomHeadersHelper)
+
+	sandbox := got.Effective.Sandbox
+	require.NotNil(t, sandbox, "effective: %s", raw)
+	require.NotNil(t, sandbox.AllowNewRepositories)
+	assert.False(t, *sandbox.AllowNewRepositories)
+	require.NotNil(t, sandbox.AllowManagedExcludedCommandsOnly)
+	assert.True(t, *sandbox.AllowManagedExcludedCommandsOnly)
+	require.NotNil(t, sandbox.Credentials)
+	assert.Equal(t, SettingsSandboxCredentialsPresetNone,
+		sandbox.Credentials.Preset)
+}

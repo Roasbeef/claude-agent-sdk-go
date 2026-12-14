@@ -2709,6 +2709,62 @@ func TestSettingsParityV0_3_270OmitEmpty(t *testing.T) {
 	assert.NotContains(t, gotModel, "maxEffortLevel")
 }
 
+// TestSettingsParityV0_3_346 covers the v0.3.346 settings additions,
+// including an empty customHeadersHelper, which turns off a user-settings
+// helper and so must reach the wire rather than be omitted.
+func TestSettingsParityV0_3_346(t *testing.T) {
+	yes, no := true, false
+	empty := ""
+	settings := Settings{
+		CustomHeadersHelper: &empty,
+		LockedEffortLevel:   EffortLow,
+		Permissions: &SettingsPermissions{
+			WebFetchAllowRulesSkipAsk: &yes,
+		},
+		Sandbox: &SettingsSandbox{
+			AllowNewRepositories:             &no,
+			AllowManagedExcludedCommandsOnly: &yes,
+			Credentials: &SettingsSandboxCredentials{
+				Preset: SettingsSandboxCredentialsPresetNone,
+			},
+		},
+	}
+
+	data, err := json.Marshal(settings)
+	require.NoError(t, err)
+
+	var got map[string]interface{}
+	require.NoError(t, json.Unmarshal(data, &got))
+	assert.Equal(t, "", got["customHeadersHelper"])
+	assert.Equal(t, "low", got["lockedEffortLevel"])
+	assert.Equal(t, map[string]interface{}{
+		"webFetchAllowRulesSkipAsk": true,
+	}, got["permissions"])
+	assert.Equal(t, map[string]interface{}{
+		"allowNewRepositories":             false,
+		"allowManagedExcludedCommandsOnly": true,
+		"credentials": map[string]interface{}{
+			"preset": "none",
+		},
+	}, got["sandbox"])
+
+	var back Settings
+	require.NoError(t, json.Unmarshal(data, &back))
+	assert.Equal(t, settings, back)
+
+	data, err = json.Marshal(Settings{
+		Sandbox: &SettingsSandbox{Credentials: &SettingsSandboxCredentials{}},
+	})
+	require.NoError(t, err)
+	got = nil
+	require.NoError(t, json.Unmarshal(data, &got))
+	assert.NotContains(t, got, "customHeadersHelper")
+	assert.NotContains(t, got, "lockedEffortLevel")
+	assert.Equal(t, map[string]interface{}{
+		"credentials": map[string]interface{}{},
+	}, got["sandbox"])
+}
+
 // TestWithProjectConfigRoot covers the option constructor.
 func TestWithProjectConfigRoot(t *testing.T) {
 	opts := NewOptions()
