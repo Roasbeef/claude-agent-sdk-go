@@ -1362,7 +1362,7 @@ type SDKControlRequestBody struct {
 	MaxBytes          *int                     `json:"max_bytes,omitempty"`           // For read_file
 	Encoding          string                   `json:"encoding,omitempty"`            // For read_file ("utf-8"|"base64")
 	MTime             *int64                   `json:"mtime,omitempty"`               // For seed_read_state
-	Settings          *map[string]interface{}  `json:"settings,omitempty"`            // For apply_flag_settings/update_settings
+	Settings          *map[string]interface{}  `json:"settings,omitempty"`            // For apply_flag_settings/update_settings/initialize
 	SettingsSource    string                   `json:"source,omitempty"`              // For update_settings/rename_session
 	// RenameSessionID guards a rename_session against naming the wrong
 	// conversation: when set and this process has since moved to another

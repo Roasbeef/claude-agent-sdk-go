@@ -820,3 +820,27 @@ func TestStreamReinitializeRefusesBlockHooksAndCloses(t *testing.T) {
 		t.Fatal("the stream must be closed")
 	}
 }
+
+// TestStreamReinitializeUnconfirmedSettingsCloses pins that a Reinitialize
+// whose reply doesn't confirm initialize-delivered settings tears the client
+// down rather than leave the stream running under settings nobody confirmed.
+func TestStreamReinitializeUnconfirmedSettingsCloses(t *testing.T) {
+	stream, _, protocol := newStreamControlTest(successSDKControlResponse)
+	protocol.options.Settings = &Settings{Model: "claude-opus-5-5"}
+	protocol.options.SettingsDelivery = SettingsDeliveryInitialize
+	stream.client.connected = true
+
+	err := callWithTimeout(t, func(ctx context.Context) error {
+		_, err := stream.Reinitialize(ctx)
+		return err
+	})
+
+	var notDelivered *ErrSettingsNotDelivered
+	require.ErrorAs(t, err, &notDelivered)
+	assert.False(t, stream.client.connected, "the client must be closed")
+	select {
+	case <-stream.closeCh:
+	default:
+		t.Fatal("the stream must be closed")
+	}
+}

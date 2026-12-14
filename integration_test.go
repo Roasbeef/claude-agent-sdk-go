@@ -8098,3 +8098,65 @@ func TestIntegrationSettingsParityV0_3_330(t *testing.T) {
 	assert.Equal(t, "mcp_tool", matchers[0].Hooks[0].Type)
 	assert.Equal(t, SettingsHookOnFailureBlock, matchers[0].Hooks[0].OnFailure)
 }
+
+// TestIntegrationSettingsDeliveryInitialize sends inline settings over stdin
+// (sdk.d.ts v0.3.346 L2532) and checks Claude Code both confirms them and
+// runs under them: a deny rule carried only in those settings must stop a
+// scripted Bash call, even in bypass mode.
+func TestIntegrationSettingsDeliveryInitialize(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.346")
+
+	const (
+		prompt    = "Settings delivery probe: run the command."
+		toolUseID = "toolu_settings_delivery_probe"
+	)
+	marker := filepath.Join(t.TempDir(), "ran")
+	api := scriptedMessagesAPI(t, prompt, toolUseID, "touch "+marker)
+
+	opts := append(isolatedClientOptions(t),
+		WithEnv(map[string]string{
+			"ANTHROPIC_BASE_URL":      api.URL,
+			"ANTHROPIC_API_KEY":       "sk-ant-fake",
+			"CLAUDE_CODE_OAUTH_TOKEN": "",
+		}),
+		WithSettings(Settings{
+			Permissions: &SettingsPermissions{
+				Deny: []string{"Bash(touch:*)"},
+			},
+		}),
+		WithSettingsDelivery(SettingsDeliveryInitialize),
+		WithPermissionMode(PermissionModeBypassAll),
+		WithAllowDangerouslySkipPermissions(true),
+		WithMaxTurns(3),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	stream, err := client.Stream(ctx)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	init, err := stream.InitializationResult()
+	require.NoError(t, err)
+	require.NotNil(t, init.SettingsApplied)
+	assert.True(t, *init.SettingsApplied)
+
+	require.NoError(t, stream.Send(ctx, prompt))
+
+	var result *ResultMessage
+	for msg := range stream.Messages() {
+		if r, ok := msg.(ResultMessage); ok {
+			result = &r
+			cancel()
+		}
+	}
+	require.NotNil(t, result, "no result message")
+	assert.NoFileExists(t, marker, "the denied command must not run")
+	require.Len(t, result.PermissionDenials, 1)
+	assert.Equal(t, toolUseID, result.PermissionDenials[0].ToolUseID)
+}
