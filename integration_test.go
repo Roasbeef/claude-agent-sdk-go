@@ -7335,7 +7335,9 @@ func TestIntegrationPermissionDenialToolUseID(t *testing.T) {
 // denial says no_verdict. The unavailable-check path, where CanUseTool gets
 // the call marked AutoModeUnchecked, needs a session the CLI decides has no
 // check at all, which a fake Messages API doesn't produce; the protocol unit
-// tests cover that field.
+// tests cover that field. This test would pass without the option too: it
+// only guards that the option doesn't widen to failed checks, and
+// TestProtocolInitializeOptions covers the initialize wiring.
 func TestIntegrationAskWhenAutoModeCannotCheck(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfCLIOlderThan(t, "2.1.346")

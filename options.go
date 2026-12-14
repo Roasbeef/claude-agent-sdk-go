@@ -196,7 +196,9 @@ type Options struct {
 	// refusing it. Set it only if a person answers: a CanUseTool that allows
 	// everything runs the call with no check at all. Calls stay refused when
 	// the check fails or times out, and under auto mode deny rules. Needs
-	// CanUseTool. First-attached-client wins on multi-client sessions.
+	// CanUseTool. First-attached-client wins on multi-client sessions; later
+	// initializes, including Reinitialize, do not change it (sdk.d.ts
+	// v0.3.346 L2015, L5277).
 	AskWhenAutoModeCannotCheck *bool
 
 	// GetHostAuthToken handles host-auth-token refresh requests from the CLI.
@@ -3089,12 +3091,12 @@ type PermissionContext struct {
 	DefaultToNo bool
 	// NonBlocking is true when Claude doesn't wait for the answer, as for a
 	// call auto mode blocked in a turn that has since ended. A host can leave
-	// its prompt in place.
+	// its message box (the input) in place.
 	NonBlocking bool
 	// AutoModeUnchecked is true when auto mode's safety check did not run for
 	// this call; see Options.AskWhenAutoModeCannotCheck. Show it to a person.
-	// An allow covers this call only, so UpdatedPermissions sent with it are
-	// dropped.
+	// An allow covers this call only; Claude Code saves no permission rule
+	// from it.
 	AutoModeUnchecked bool
 	// MatchedAskRule is set when a user-configured ask rule forced this prompt
 	// while the ask still carries the tool's own decision reason. Nil when no
