@@ -1459,7 +1459,8 @@ func (s *Stream) ApplyFlagSettings(
 	return err
 }
 
-// SettingsSource names the settings file Stream.UpdateSettings writes to.
+// SettingsSource names the settings file or config entry Stream.UpdateSettings
+// writes to.
 type SettingsSource string
 
 const (
@@ -1480,7 +1481,7 @@ const (
 	// "false": the person's answer to whether instruction files from outside
 	// the project load (sdk.d.ts v0.3.346 L6046). Claude Code refuses it to
 	// a program that a Claude Code session started, so an agent cannot
-	// approve its own includes.
+	// approve its own includes. --setting-sources doesn't gate it.
 	SettingsSourceProjectConfig SettingsSource = "projectConfig"
 )
 

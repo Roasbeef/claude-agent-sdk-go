@@ -2548,16 +2548,16 @@ func TestIntegrationStreamFileAndRuntime(t *testing.T) {
 
 		// Claude Code refuses this source to a program a Claude Code session
 		// started, which is what this test is when an agent runs it, so drop
-		// the markers it inherits from that session.
+		// the markers it inherits from that session. On 2.1.346 the guard
+		// keys on CLAUDE_CODE_CHILD_SESSION; the rest are headroom.
 		for _, key := range []string{
-			"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION",
-			"CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID",
-			"CLAUDE_PID", "CLAUDE_CODE_EXECPATH",
-			"CLAUDE_CODE_SESSION_ATTENDED",
+			"CLAUDE_CODE_CHILD_SESSION", "CLAUDECODE",
+			"CLAUDE_CODE_SESSION_ID", "CLAUDE_PID",
+			"CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ATTENDED",
 		} {
-			if val, ok := os.LookupEnv(key); ok {
+			if _, ok := os.LookupEnv(key); ok {
+				t.Setenv(key, "")
 				require.NoError(t, os.Unsetenv(key))
-				t.Cleanup(func() { _ = os.Setenv(key, val) })
 			}
 		}
 
