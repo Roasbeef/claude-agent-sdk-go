@@ -294,8 +294,19 @@ func (t *SubprocessTransport) Connect(ctx context.Context) error {
 		args = append(args, flagValue("--disallowedTools", strings.Join(t.options.DisallowedTools, ",")))
 	}
 
+	switch t.options.SettingsDelivery {
+	case "", SettingsDeliveryArgv, SettingsDeliveryInitialize:
+	default:
+		return fmt.Errorf(
+			"invalid settings delivery %q: expected %q or %q",
+			t.options.SettingsDelivery, SettingsDeliveryArgv,
+			SettingsDeliveryInitialize)
+	}
+
 	if t.options.SettingsPath != "" {
 		args = append(args, flagArgs("--settings", t.options.SettingsPath)...)
+	} else if t.options.usesInitializeSettingsDelivery() {
+		args = append(args, flagValue("--initialize-fields", "settings"))
 	} else if t.options.Settings != nil {
 		settingsJSON, err := json.Marshal(t.options.Settings)
 		if err != nil {
@@ -471,7 +482,8 @@ func (t *SubprocessTransport) Connect(ctx context.Context) error {
 		}
 	}
 	if t.options.usesInitializePluginDelivery() ||
-		t.options.usesInitializeMCPServersDelivery() {
+		t.options.usesInitializeMCPServersDelivery() ||
+		t.options.usesInitializeSettingsDelivery() {
 		args = append(args, "--await-initialize")
 	}
 

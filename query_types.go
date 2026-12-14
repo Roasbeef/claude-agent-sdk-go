@@ -110,6 +110,18 @@ type SDKControlInitializeResponse struct {
 	// which never read them; Connect then fails with
 	// *ErrMCPServersNotDelivered (sdk.d.ts v0.3.330 L5046).
 	MCPServersApplied *bool `json:"mcp_servers_applied,omitempty"`
+	// SettingsApplied reports whether the Settings this initialize sent under
+	// SettingsDeliveryInitialize are the ones the process took at launch; a
+	// re-sent initialize with the same settings also reads true. False means
+	// this Claude Code knows the field and doesn't confirm these settings
+	// (the launch flag was lost on the way, the process started with others,
+	// or they nest too deeply to compare). True doesn't say every rule in
+	// them is in force; Stream.ListPermissionRules does.
+	//
+	// Nil when the request carried none, and on CLIs that predate the field.
+	// Connect fails with *ErrSettingsNotDelivered on anything but true
+	// (sdk.d.ts v0.3.346 L5354).
+	SettingsApplied *bool `json:"settings_applied,omitempty"`
 }
 
 // McpServerStatus reports the connection status of an MCP server.
