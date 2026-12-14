@@ -2024,8 +2024,11 @@ type SettingsSandboxCredentials struct {
 	// Preset says whether sandboxed commands are kept from reading the
 	// known credential stores (SSH, AWS, Google Cloud, Azure, Okta, Vault,
 	// Terraform, GnuPG and Claude Code's sign-in tokens) in their default
-	// places. Empty means the CLI default, SettingsSandboxCredentialsPresetStandard.
-	// Ignored from project settings (sdk.d.ts v0.3.346 L10150).
+	// places. Empty leaves it unset, and the CLI then applies standard, but
+	// only an explicit standard in managed settings keeps users from setting
+	// filesystem.disabled. An unknown value makes the CLI reject the whole
+	// settings source. Ignored from project settings (sdk.d.ts v0.3.346
+	// L10150).
 	Preset SettingsSandboxCredentialsPreset `json:"preset,omitempty"`
 	// EnvVars are environment variables to protect. "deny" unsets the
 	// variable for sandboxed commands; "mask" substitutes a sentinel inside
@@ -2236,8 +2239,9 @@ type SettingsSandboxFilesystem struct {
 	// commands get unrestricted host filesystem access; egress stays confined to
 	// network.allowedDomains. Ignored on native Windows. Intended for egress-
 	// control deployments. Honored only from user, managed/policy, or CLI
-	// (--settings) settings; project settings are ignored. Mirrors sdk.d.ts
-	// v0.3.220 L6205.
+	// (--settings) settings; project settings are ignored. A managed
+	// credentials preset of standard makes it managed-only. Mirrors sdk.d.ts
+	// v0.3.220 L6205 and v0.3.346 L10144.
 	Disabled *bool `json:"disabled,omitempty"`
 }
 
