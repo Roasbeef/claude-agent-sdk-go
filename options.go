@@ -3308,6 +3308,13 @@ type HookEffort struct {
 	Level EffortLevel `json:"level"`
 }
 
+// HookContextWindow is the shape of BaseHookInput.context_window.
+type HookContextWindow struct {
+	// ContextWindowSize is the size of the model's context window, in
+	// tokens.
+	ContextWindowSize int `json:"context_window_size"`
+}
+
 // BaseHookInput contains common fields for all hook inputs.
 type BaseHookInput struct {
 	SessionID      string `json:"session_id"`
@@ -3327,6 +3334,15 @@ type BaseHookInput struct {
 	// SubagentStop, etc.) on a model that supports the effort parameter; absent
 	// for session-lifecycle hooks and models without effort support.
 	Effort *HookEffort `json:"effort,omitempty"`
+	// Model is the ID of the model in use, including any [1m] suffix. In a
+	// subagent it is the subagent's model. Present on events such as
+	// PreToolUse, PostToolUse, PermissionRequest, Stop and SubagentStop, and
+	// on SessionStart when known, where SessionStartInput.Model shadows it
+	// with the same value.
+	Model string `json:"model,omitempty"`
+	// ContextWindow describes Model's context window. Present on the same
+	// events as Model, except SessionStart.
+	ContextWindow *HookContextWindow `json:"context_window,omitempty"`
 }
 
 // ConfigChangeInput contains data for ConfigChange hooks.

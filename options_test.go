@@ -1700,6 +1700,32 @@ func TestBaseHookInputEffortJSON(t *testing.T) {
 	})
 }
 
+func TestBaseHookInputModelContextWindowJSON(t *testing.T) {
+	data, err := json.Marshal(PreToolUseInput{
+		BaseHookInput: BaseHookInput{
+			SessionID:     "s",
+			Model:         "claude-opus-5-5",
+			ContextWindow: &HookContextWindow{ContextWindowSize: 200000},
+		},
+		ToolName: "Read",
+	})
+	require.NoError(t, err)
+
+	var got map[string]interface{}
+	require.NoError(t, json.Unmarshal(data, &got))
+	assert.Equal(t, "claude-opus-5-5", got["model"])
+	assert.Equal(t, map[string]interface{}{
+		"context_window_size": float64(200000),
+	}, got["context_window"])
+
+	data, err = json.Marshal(PreToolUseInput{ToolName: "Read"})
+	require.NoError(t, err)
+	got = nil
+	require.NoError(t, json.Unmarshal(data, &got))
+	assert.NotContains(t, got, "model")
+	assert.NotContains(t, got, "context_window")
+}
+
 func TestBaseHookInputPromptID(t *testing.T) {
 	t.Run("unmarshal populates prompt_id", func(t *testing.T) {
 		var input PreToolUseInput
