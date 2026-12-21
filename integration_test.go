@@ -8248,8 +8248,9 @@ func TestIntegrationSettingsDeliveryInitialize(t *testing.T) {
 	assert.Equal(t, toolUseID, result.PermissionDenials[0].ToolUseID)
 }
 
-// TestIntegrationSettingsV0_3_346RealCLI sends the v0.3.346 --settings
-// additions to CLI 2.1.346 and reads them back through get_settings. The
+// TestIntegrationSettingsV0_3_346RealCLI sends the v0.3.346 settings
+// additions (allowManagedExcludedCommandsOnly through managed settings, the
+// rest through --settings) and reads them back through get_settings. The
 // empty customHeadersHelper is the point of its *string: it has to survive
 // the CLI's merge as "" to turn off a helper from user settings.
 // lockedEffortLevel and webFetchAllowRulesSkipAsk are managed-only, and
@@ -8266,11 +8267,18 @@ func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
 		WithSettings(Settings{
 			CustomHeadersHelper: &noHeadersHelper,
 			Sandbox: &SettingsSandbox{
-				AllowNewRepositories:             &allowNewRepos,
-				AllowManagedExcludedCommandsOnly: &managedOnly,
+				AllowNewRepositories: &allowNewRepos,
 				Credentials: &SettingsSandboxCredentials{
 					Preset: SettingsSandboxCredentialsPresetNone,
 				},
+			},
+		}),
+		// allowManagedExcludedCommandsOnly is a managed key: 2.1.353 drops
+		// it from --settings, and as a restrictive true it survives the
+		// inline managed-settings filter.
+		WithManagedSettings(Settings{
+			Sandbox: &SettingsSandbox{
+				AllowManagedExcludedCommandsOnly: &managedOnly,
 			},
 		}),
 	)
