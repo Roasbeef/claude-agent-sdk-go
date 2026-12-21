@@ -212,7 +212,10 @@ Fires when the user sends a message.
 ```go
 type UserPromptSubmitInput struct {
     BaseHookInput
-    Prompt string // The user's message
+    Prompt       string                 // The user's message
+    Source       string                 // Who authored it: "user", "sdk", "system", ...
+    SessionTitle *string                // Session label, nil when absent
+    Attachments  []UserPromptAttachment // Images and documents sent with the prompt
 }
 ```
 
