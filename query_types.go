@@ -932,9 +932,10 @@ type SDKControlGetTaskOutputResponse struct {
 	// output.
 	Truncated bool `json:"truncated"`
 	// TaskID is the task this reply answers. Clients sharing a session can
-	// reuse a request_id, so one that differs from the taskID you asked about
-	// is another client's reply. Empty from a CLI older than 2.1.353
-	// (sdk.d.ts v0.3.353 L5019).
+	// reuse a request_id, so a TaskID that differs from the one you asked
+	// about means the reply is another client's; drop it. Empty from an
+	// older CLI, always so for a local shell task before 2.1.353 (sdk.d.ts
+	// v0.3.353 L5019).
 	TaskID string `json:"task_id,omitempty"`
 }
 
