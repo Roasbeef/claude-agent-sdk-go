@@ -3127,6 +3127,8 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 
 		ask := got["ask"].([]interface{})[0].(map[string]interface{})
 		assert.Equal(t, "request", ask["yesLasts"])
+		assert.Equal(t, "write", ask["access"])
+		assert.Equal(t, "request_path.matches('^/repos/')", ask["when"])
 		assert.Equal(t, "Pushes change shared state.", ask["reason"])
 		unless := ask["unless"].([]interface{})
 		assert.Equal(t, map[string]interface{}{
@@ -3191,6 +3193,20 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 			Deny: []SettingsSandboxNetworkRule{{Path: []string{"/x"}}},
 		})
 		assert.Error(t, err)
+	})
+
+	t.Run("an empty exception does not encode", func(t *testing.T) {
+		_, err := json.Marshal(SettingsSandboxNetworkRule{
+			Domain: []string{"x.test"},
+			Unless: []SettingsSandboxNetworkException{{}},
+		})
+		assert.Error(t, err)
+
+		// An empty Mutations list is a real exception: queries only.
+		_, err = json.Marshal(SettingsSandboxNetworkException{
+			Mutations: []string{},
+		})
+		assert.NoError(t, err)
 	})
 
 	t.Run("new fields omit when unset", func(t *testing.T) {

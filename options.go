@@ -2235,14 +2235,14 @@ type SettingsSandboxNetwork struct {
 	// only: on Linux and Windows the CLI drops allow and ask rules and keeps
 	// only whole-domain deny rules, so use AllowedDomains there. A deny
 	// beats an ask and an ask beats an allow, in any order and from any
-	// settings. A rule narrower than a domain needs
-	// TLSTerminate from the start of the session, else the whole domain is
-	// refused (sdk.d.ts v0.3.353 L10321).
+	// settings. A rule narrower than a domain needs TLSTerminate from the
+	// start of the session, else the whole domain is refused (sdk.d.ts
+	// v0.3.353 L10321).
 	Allow []SettingsSandboxNetworkRule `json:"allow,omitempty"`
 	// Ask lists what is refused until allowed on a prompt. With
 	// StrictAllowlist or AllowManagedDomainsOnly, or where nobody can be
-	// asked, it stays refused. macOS only, as with Allow. Merged from all settings sources (sdk.d.ts
-	// v0.3.353 L10342).
+	// asked, it stays refused. macOS only, as with Allow. Merged from all
+	// settings sources (sdk.d.ts v0.3.353 L10342).
 	Ask []SettingsSandboxNetworkRule `json:"ask,omitempty"`
 	// Deny lists what is always refused. A rule naming only a domain is the
 	// same as a DeniedDomains entry. Merged from all settings sources
@@ -2469,6 +2469,13 @@ type SettingsSandboxNetworkException struct {
 
 // MarshalJSON emits the object form of a network rule exception.
 func (e SettingsSandboxNetworkException) MarshalJSON() ([]byte, error) {
+	// The CLI reads {} as exempting every request from the rule.
+	if len(e.Domain) == 0 && len(e.Path) == 0 && e.When == "" &&
+		e.Mutations == nil {
+
+		return nil, errors.New("sandbox network rule exception " +
+			"names nothing to exempt")
+	}
 	type alias SettingsSandboxNetworkException
 	out := struct {
 		Domain    sandboxStringOrList `json:"domain,omitempty"`
