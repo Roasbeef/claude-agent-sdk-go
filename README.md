@@ -12,7 +12,7 @@ stdin/stdout, giving you access to Claude's tool use, extended thinking,
 session management, and hook system.
 
 This repository tracks the official TypeScript Agent SDK surface through the
-v0.3.346 catchup work, using Go idioms where the API shape differs.
+v0.3.353 catchup work, using Go idioms where the API shape differs.
 
 ```mermaid
 flowchart TB
@@ -1363,6 +1363,55 @@ Not ported in v0.3.346:
 - A live test where `CanUseTool` actually gets an `AutoModeUnchecked`
   ask. Against the scripted Messages API the classifier call just errors,
   which counts as a failed check, not an unavailable one.
+
+The v0.3.353 catchup (0.3.347 through 0.3.353) added:
+
+- Sandbox network request rules on `SettingsSandboxNetwork`: `Covers`
+  (`"commands"` | `"everything"`), `Allow` / `Ask` / `Deny` as
+  `[]SettingsSandboxNetworkRule` (domain, access, path, CEL `When`,
+  `Unless` exceptions with GraphQL `Mutations`, `Reason`, `YesLasts`),
+  `TrustGitOverSSH` and `AllowLocalPorts`, plus `ExcludeDomains`,
+  `OnlyWhereNeeded` and `ExtraCACertPaths` on `TLSTerminate`. A rule is
+  `string | object` on the wire; the Go type always sends the object form,
+  reads either, and refuses a null or domainless entry rather than turn it
+  into a rule on every host. Off macOS the CLI keeps only whole-domain
+  deny rules.
+- `SettingsSandboxFilesystem.Allow` / `Deny` (`[]SettingsSandboxFilesystemRule`,
+  folded by the CLI into `allowWrite` / `denyRead` + `denyWrite`) and
+  `SettingsSandbox.Limits` (`"all"` | `"network"`).
+- `APIRetryMessage.UsageLimit` (which limit, and when it resets),
+  `AssistantContextUsageCategory.ID` (the stable row id `get_context_usage`
+  rows already had), and `TerminalReasonConversationEnded`.
+- `SDKControlGetTaskOutputResponse.TaskID`, which callers sharing a
+  session should match against the task they asked about, and
+  `RewindFilesResult.SkippedForFailedBackup`.
+- `UserPromptSubmitInput.Attachments`: the images and documents sent with
+  the prompt, with the saved path of each image.
+- Settings: `PluginRedirects` and `InferenceIdpOidc` (both managed-only);
+  `FeedbackDrafts` is deprecated.
+
+These still reach the CLI only through `Settings` / `WithSettings`:
+`WithSandbox` remains a no-op (#301).
+
+PRs in this cycle (squash-merged): #373 sandbox network rules, #374
+message fields, #375 control-response fields, #376 prompt attachments,
+#377 settings fields, #378 sandbox filesystem rules and limits, plus this
+docs refresh.
+
+Not ported in v0.3.353:
+
+- `resolveSettings`' `managedSettingsOverride` (Go has no
+  `resolveSettings`), the transport's `closeNow`, and the stdout
+  trailing-newline rule on `SpawnedProcess`.
+- `list_permission_rules` `liveReply`, which like `mcp_status`'s only
+  applies to hosted sessions.
+- `askRemoteControl` / `reportUnderNotice` (in sdk.mjs, not sdk.d.ts), the
+  `rewind_*_v2` / `rewind_refuse_if_open_elsewhere_v1` /
+  `rewind_if_unanswered_v1` capabilities (Go has no
+  `rewind_conversation`), `bridge.d.ts` changes and `sdk-tools.d.ts`
+  churn.
+- A live test for `UsageLimit`: an API-key CLI against a local 429 with
+  the unified rate-limit headers retries without emitting `api_retry`.
 
 ### Porting from the TypeScript SDK - Go-side differences
 
