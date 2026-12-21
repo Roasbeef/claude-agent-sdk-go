@@ -4506,6 +4506,7 @@ func TestGetHookInput_UserPromptSubmit_Attachments(t *testing.T) {
 		map[string]interface{}{
 			"type": "document", "media_type": "application/pdf",
 		},
+		"not an object",
 	}
 
 	assertLegacyHookInput(t, map[string]interface{}{

@@ -26,9 +26,9 @@ const onePixelPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP
 // TestIntegrationUserPromptSubmitAttachments sends a prompt with an image
 // block and checks the UserPromptSubmit hook lists it (sdk.d.ts v0.3.353
 // L11832). The hook fires before any model call, so no credentials are
-// needed; the turn itself fails against the fake key afterwards.
+// needed. The turn itself then retries against the dead base URL, so Close
+// waits out its grace period: the run takes about 5s.
 func TestIntegrationUserPromptSubmitAttachments(t *testing.T) {
-	skipIfNoToken(t)
 	skipIfCLIOlderThan(t, "2.1.353")
 
 	seen := make(chan UserPromptSubmitInput, 1)
