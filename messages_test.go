@@ -563,7 +563,7 @@ func TestParseMessageAssistantContextUsage(t *testing.T) {
 				"kind": "compaction_window"
 			},
 			"categories": [
-				{"name": "Messages", "tokens": 180000, "kind": "used"},
+				{"id": "messages", "name": "Messages", "tokens": 180000, "kind": "used"},
 				{"name": "Free space", "tokens": 0, "kind": "free"},
 				{"name": "Autocompact buffer", "tokens": 20000, "kind": "buffer"},
 				{"name": "MCP tools (deferred)", "tokens": 9000, "kind": "deferred"}
@@ -604,6 +604,8 @@ func TestParseMessageAssistantContextUsage(t *testing.T) {
 	assert.Equal(t, "Messages", usage.Categories[0].Name)
 	assert.Equal(t, 180000, usage.Categories[0].Tokens)
 	assert.Equal(t, ContextUsageUsed, usage.Categories[0].Kind)
+	assert.Equal(t, ContextUsageCategoryMessages, usage.Categories[0].ID)
+	assert.Empty(t, usage.Categories[1].ID, "older CLIs omit id")
 	assert.Equal(t, ContextUsageFree, usage.Categories[1].Kind)
 	assert.Equal(t, ContextUsageBuffer, usage.Categories[2].Kind)
 	assert.Equal(t, ContextUsageDeferred, usage.Categories[3].Kind)
@@ -3745,6 +3747,7 @@ func TestParseMessageAPIRetry(t *testing.T) {
 		wantErrorStatus *int
 		wantError       APIRetryError
 		wantNoResponse  *APIRetryNoResponse
+		wantUsageLimit  *APIRetryUsageLimit
 	}{
 		{
 			name: "rate limit with HTTP status",
@@ -3803,6 +3806,30 @@ func TestParseMessageAPIRetry(t *testing.T) {
 				RetryWaitMs: 120000,
 			},
 		},
+		{
+			name: "waiting on the usage limit to reset",
+			input: `{
+				"type": "system",
+				"subtype": "api_retry",
+				"attempt": 1,
+				"max_retries": 10,
+				"retry_delay_ms": 21600000,
+				"error_status": 429,
+				"error": "rate_limit",
+				"usage_limit": {
+					"rate_limit_type": "five_hour",
+					"resets_at": 1797872972
+				},
+				"uuid": "550e8400-e29b-41d4-a716-446655440203",
+				"session_id": "sess_misc_001"
+			}`,
+			wantErrorStatus: intPtr(429),
+			wantError:       APIRetryErrorRateLimit,
+			wantUsageLimit: &APIRetryUsageLimit{
+				RateLimitType: RateLimitTypeFiveHour,
+				ResetsAt:      1797872972,
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3832,6 +3859,7 @@ func TestParseMessageAPIRetry(t *testing.T) {
 				require.NotNil(t, retryMsg.NoResponse)
 				assert.Equal(t, *tt.wantNoResponse, *retryMsg.NoResponse)
 			}
+			assert.Equal(t, tt.wantUsageLimit, retryMsg.UsageLimit)
 		})
 	}
 }
@@ -5437,6 +5465,7 @@ func TestV0207TerminalReasonWireValues(t *testing.T) {
 	assert.Equal(t, "tool_deferred_unavailable", string(TerminalReasonToolDeferredUnavailable))
 	assert.Equal(t, "turn_setup_failed", string(TerminalReasonTurnSetupFailed))
 	assert.Equal(t, "five_hour_line_reached", string(TerminalReasonFiveHourLineReached))
+	assert.Equal(t, "conversation_ended", string(TerminalReasonConversationEnded))
 }
 
 func TestParseMessageResultTerminalReasonV0207(t *testing.T) {
