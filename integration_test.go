@@ -8295,9 +8295,11 @@ func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
 
 // TestIntegrationSandboxNetworkRulesRealCLI sends the v0.3.353 sandbox network
 // fields through --settings and reads them back from get_settings. Off macOS
-// the CLI keeps only a whole-domain deny rule, folded into deniedDomains, so
-// that fold is what proves it parsed the rule encoding; the narrower rules
-// are sent so a shape it rejects would still fail the session.
+// the CLI keeps only whole-domain deny rules, folded into deniedDomains, and
+// drops the rest. It never fails a session over a rule it can't read: it
+// widens such a deny rule to the whole domain, which then folds too. So a
+// narrow deny using every rule key must stay out of deniedDomains, and that
+// is what checks the encoding of those keys.
 func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfCLIOlderThan(t, "2.1.353")
@@ -8310,12 +8312,12 @@ func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
 					Covers: SettingsSandboxNetworkCoversCommands,
 					Allow: []SettingsSandboxNetworkRule{{
 						Domain: []string{"api.example.com"},
-						Access: "read",
+						Access: SettingsSandboxNetworkAccessRead,
 						Path:   []string{"/v1/**"},
 					}},
 					Ask: []SettingsSandboxNetworkRule{{
 						Domain:   []string{"github.com"},
-						Access:   "write",
+						Access:   SettingsSandboxNetworkAccessWrite,
 						Reason:   "Pushes change shared state.",
 						YesLasts: SettingsSandboxNetworkYesLastsRequest,
 						Unless: []SettingsSandboxNetworkException{{
@@ -8323,7 +8325,22 @@ func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
 							Mutations: []string{},
 						}},
 					}},
-					Deny:            []SettingsSandboxNetworkRule{{Domain: []string{"evil.test"}}},
+					Deny: []SettingsSandboxNetworkRule{
+						{Domain: []string{"evil.test"}},
+						{
+							Domain:   []string{"narrow.test", "narrow2.test"},
+							Access:   SettingsSandboxNetworkAccessWrite,
+							Path:     []string{"/x"},
+							When:     "request_method == 'POST'",
+							Reason:   "Writes change shared state.",
+							YesLasts: SettingsSandboxNetworkYesLastsRequest,
+							Unless: []SettingsSandboxNetworkException{{
+								Domain:    []string{"narrow.test"},
+								Path:      []string{"/health"},
+								Mutations: []string{},
+							}},
+						},
+					},
 					TrustGitOverSSH: []string{"github.com:22"},
 					AllowLocalPorts: []int{5432},
 					TLSTerminate: &SettingsSandboxTLSTerminate{
@@ -8372,6 +8389,10 @@ func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
 		denied = append(denied, rule.Domain...)
 	}
 	assert.Contains(t, denied, "evil.test", "effective: %s", raw)
+	if runtime.GOOS != "darwin" {
+		assert.NotContains(t, denied, "narrow.test",
+			"the CLI could not read the narrow deny rule: %s", raw)
+	}
 	assert.Equal(t, []string{"github.com:22"}, nw.TrustGitOverSSH)
 	assert.Equal(t, []int{5432}, nw.AllowLocalPorts)
 	require.NotNil(t, nw.TLSTerminate)
