@@ -3217,3 +3217,62 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 		assert.JSONEq(t, `{"tlsTerminate":{}}`, string(data))
 	})
 }
+
+func TestSettingsSandboxFilesystemRulesJSON(t *testing.T) {
+	in := SettingsSandbox{
+		Limits: SettingsSandboxLimitsNetwork,
+		Filesystem: &SettingsSandboxFilesystem{
+			Allow: []SettingsSandboxFilesystemRule{
+				{Path: []string{"/tmp/out"}},
+				{Path: []string{"/tmp/a", "/tmp/b"}},
+			},
+			Deny: []SettingsSandboxFilesystemRule{{
+				Path:   []string{"/srv/ro"},
+				Access: SettingsSandboxFilesystemAccessWrite,
+			}},
+		},
+	}
+	data, err := json.Marshal(in)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"limits": "network",
+		"filesystem": {
+			"allow": [{"path": "/tmp/out"}, {"path": ["/tmp/a", "/tmp/b"]}],
+			"deny": [{"path": "/srv/ro", "access": "write"}]
+		}
+	}`, string(data))
+
+	var out SettingsSandbox
+	require.NoError(t, json.Unmarshal(data, &out))
+	assert.Equal(t, in.Limits, out.Limits)
+	assert.Equal(t, in.Filesystem, out.Filesystem)
+
+	t.Run("bare paths decode", func(t *testing.T) {
+		var fs SettingsSandboxFilesystem
+		require.NoError(t, json.Unmarshal(
+			[]byte(`{"deny": ["/etc/secret"]}`), &fs))
+		assert.Equal(t, []SettingsSandboxFilesystemRule{
+			{Path: []string{"/etc/secret"}},
+		}, fs.Deny)
+	})
+
+	t.Run("malformed entries are errors", func(t *testing.T) {
+		for _, in := range []string{
+			`{"allow": [null]}`,
+			`{"allow": [7]}`,
+			`{"deny": [{"path": 7}]}`,
+		} {
+			var fs SettingsSandboxFilesystem
+			assert.Error(t, json.Unmarshal([]byte(in), &fs), in)
+		}
+	})
+
+	t.Run("a rule without a path does not encode", func(t *testing.T) {
+		_, err := json.Marshal(SettingsSandboxFilesystem{
+			Deny: []SettingsSandboxFilesystemRule{{
+				Access: SettingsSandboxFilesystemAccessWrite,
+			}},
+		})
+		assert.Error(t, err)
+	})
+}

@@ -2002,6 +2002,16 @@ type SettingsSandbox struct {
 	// from user, managed/policy, or CLI (--settings) settings — project
 	// settings are ignored. Default false. Mirrors sdk.d.ts v0.3.185 L5718.
 	AllowAppleEvents *bool `json:"allowAppleEvents,omitempty"`
+	// Limits says what the sandbox holds commands in: "all" (the default)
+	// is the full sandbox; "network" (macOS only) holds them only in what
+	// could reach the network and leaves files open, except for
+	// filesystem.denyRead, denyWrite and Read and Edit deny rules. Where
+	// there are managed settings, --settings and user settings cannot set
+	// "network". Files stay closed where any settings say "all", list
+	// credentials.files, set credentials.preset or
+	// blockReadsOutsideWorkingDirectories, or where --settings sets Enabled
+	// without it (sdk.d.ts v0.3.353 L10676).
+	Limits SettingsSandboxLimits `json:"limits,omitempty"`
 	// Credentials protects credential files/directories and environment
 	// variables from sandboxed commands. Mirrors sdk.d.ts v0.3.195 L5822.
 	Credentials *SettingsSandboxCredentials `json:"credentials,omitempty"`
@@ -2290,6 +2300,15 @@ type SettingsSandboxFilesystem struct {
 	DenyRead                  []string `json:"denyRead,omitempty"`
 	AllowRead                 []string `json:"allowRead,omitempty"`
 	AllowManagedReadPathsOnly *bool    `json:"allowManagedReadPathsOnly,omitempty"`
+	// Allow lists paths sandboxed commands may write, the same as
+	// AllowWrite. It opens nothing a deny covers (sdk.d.ts v0.3.353
+	// L10517).
+	Allow []SettingsSandboxFilesystemRule `json:"allow,omitempty"`
+	// Deny lists paths sandboxed commands may not read or write; a rule
+	// with Access "write" leaves reads alone. Like DenyRead and DenyWrite,
+	// except that on Linux nothing writable inside such a path can be read
+	// either (sdk.d.ts v0.3.353 L10523).
+	Deny []SettingsSandboxFilesystemRule `json:"deny,omitempty"`
 	// Disabled (macOS and Linux/WSL only), when true, skips filesystem
 	// isolation entirely while keeping network and seccomp isolation — sandboxed
 	// commands get unrestricted host filesystem access; egress stays confined to
@@ -2355,6 +2374,77 @@ const (
 	// A yes to a whole domain always lasts the session.
 	SettingsSandboxNetworkYesLastsSession SettingsSandboxNetworkYesLasts = "session"
 )
+
+// SettingsSandboxLimits says what the sandbox holds commands in.
+type SettingsSandboxLimits string
+
+const (
+	// SettingsSandboxLimitsAll is the full sandbox. The CLI's default.
+	SettingsSandboxLimitsAll SettingsSandboxLimits = "all"
+	// SettingsSandboxLimitsNetwork (macOS only) holds commands only in what
+	// could reach the network.
+	SettingsSandboxLimitsNetwork SettingsSandboxLimits = "network"
+)
+
+// SettingsSandboxFilesystemAccess narrows a filesystem deny rule.
+type SettingsSandboxFilesystemAccess string
+
+// SettingsSandboxFilesystemAccessWrite makes a deny rule leave reads alone.
+const SettingsSandboxFilesystemAccessWrite SettingsSandboxFilesystemAccess = "write"
+
+// SettingsSandboxFilesystemRule is one sandbox.filesystem allow or deny
+// entry: a bare path or {"path": …, "access": …} on the wire. This type
+// always encodes the object form and decodes either, a bare string becoming
+// Path alone.
+type SettingsSandboxFilesystemRule struct {
+	// Path is one path or several. Required: MarshalJSON refuses a rule
+	// without one.
+	Path []string `json:"-"`
+	// Access "write" on a deny rule leaves reads alone. Not valid on allow
+	// rules, which have no access.
+	Access SettingsSandboxFilesystemAccess `json:"access,omitempty"`
+}
+
+// MarshalJSON emits the object form of a filesystem rule.
+func (r SettingsSandboxFilesystemRule) MarshalJSON() ([]byte, error) {
+	if len(r.Path) == 0 {
+		return nil, errors.New("sandbox filesystem rule needs a path")
+	}
+	type alias SettingsSandboxFilesystemRule
+	return json.Marshal(struct {
+		Path sandboxStringOrList `json:"path"`
+		alias
+	}{r.Path, alias(r)})
+}
+
+// UnmarshalJSON decodes a filesystem rule given as a bare path or an object.
+func (r *SettingsSandboxFilesystemRule) UnmarshalJSON(data []byte) error {
+	switch {
+	case len(data) > 0 && data[0] == '"':
+		var path string
+		if err := json.Unmarshal(data, &path); err != nil {
+			return err
+		}
+		*r = SettingsSandboxFilesystemRule{Path: []string{path}}
+		return nil
+
+	case len(data) > 0 && data[0] == '{':
+		type alias SettingsSandboxFilesystemRule
+		var obj struct {
+			Path sandboxStringOrList `json:"path"`
+			alias
+		}
+		if err := json.Unmarshal(data, &obj); err != nil {
+			return fmt.Errorf("decode sandbox filesystem rule: %w", err)
+		}
+		*r = SettingsSandboxFilesystemRule(obj.alias)
+		r.Path = obj.Path
+		return nil
+	}
+
+	return fmt.Errorf("sandbox filesystem rule must be a string or an "+
+		"object, got %s", data)
+}
 
 // SettingsSandboxNetworkAccess narrows a network rule to reads or writes. A
 // read is a GET or HEAD request with no body; anything else is a write.
