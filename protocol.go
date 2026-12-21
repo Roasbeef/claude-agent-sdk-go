@@ -727,6 +727,7 @@ func (p *Protocol) handleHookCallback(ctx context.Context, req ControlRequest) S
 			Prompt:        getString(inputData, "prompt"),
 			Source:        getString(inputData, "source"),
 			SessionTitle:  getOptionalString(inputData, "session_title"),
+			Attachments:   getUserPromptAttachments(inputData),
 		}
 	case HookTypeStop:
 		input = StopInput{
@@ -1319,6 +1320,7 @@ func (p *Protocol) handleSDKHookCallback(ctx context.Context, req SDKControlRequ
 			Prompt:        getString(hookInput, "prompt"),
 			Source:        getString(hookInput, "source"),
 			SessionTitle:  getOptionalString(hookInput, "session_title"),
+			Attachments:   getUserPromptAttachments(hookInput),
 		}
 	case "Stop":
 		input = StopInput{
@@ -2013,6 +2015,26 @@ func getSessionCronSummaries(m map[string]interface{}, key string) []SessionCron
 			Schedule:  getString(entry, "schedule"),
 			Recurring: getBool(entry, "recurring"),
 			Prompt:    getString(entry, "prompt"),
+		})
+	}
+	return out
+}
+
+func getUserPromptAttachments(m map[string]interface{}) []UserPromptAttachment {
+	raw, ok := m["attachments"].([]interface{})
+	if !ok {
+		return nil
+	}
+	out := make([]UserPromptAttachment, 0, len(raw))
+	for _, v := range raw {
+		entry, ok := v.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		out = append(out, UserPromptAttachment{
+			Type:      getString(entry, "type"),
+			MediaType: getString(entry, "media_type"),
+			FilePath:  getString(entry, "file_path"),
 		})
 	}
 	return out
