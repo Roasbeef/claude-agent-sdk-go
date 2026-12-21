@@ -2216,15 +2216,59 @@ func (s SettingsSandbox) MarshalJSON() ([]byte, error) {
 }
 
 type SettingsSandboxNetwork struct {
-	AllowedDomains          []string `json:"allowedDomains,omitempty"`
-	DeniedDomains           []string `json:"deniedDomains,omitempty"`
+	// Covers (macOS only) says what the network rules hold: "commands" (the
+	// default) holds sandboxed commands; "everything" also turns the sandbox
+	// on unless Enabled is false and holds WebFetch, Claude in Chrome,
+	// language servers and plugin programs to AllowedDomains. Hook commands,
+	// MCP servers and sign-in helpers are never held. A program has to honor
+	// HTTPS_PROXY. Takes effect at the next start. A project-settings value
+	// counts only where those files also set Enabled and Covers "everything",
+	// in a trusted folder, and nothing above sets up or locks the sandbox
+	// (sdk.d.ts v0.3.353 L10309).
+	Covers         SettingsSandboxNetworkCovers `json:"covers,omitempty"`
+	AllowedDomains []string                     `json:"allowedDomains,omitempty"`
+	DeniedDomains  []string                     `json:"deniedDomains,omitempty"`
+	// Allow lists what sandboxed commands may reach without a prompt: whole
+	// domains, or parts of one. A request to a domain that only narrower
+	// entries name is asked about, even if AllowedDomains has it. macOS only
+	// for anything narrower than a whole domain; on Linux and Windows use
+	// AllowedDomains. A deny beats an ask and an ask beats an allow, in any
+	// order and from any settings. A rule narrower than a domain needs
+	// TLSTerminate from the start of the session, else the whole domain is
+	// refused (sdk.d.ts v0.3.353 L10321).
+	Allow []SettingsSandboxNetworkRule `json:"allow,omitempty"`
+	// Ask lists what is refused until allowed on a prompt. With
+	// StrictAllowlist or AllowManagedDomainsOnly, or where nobody can be
+	// asked, it stays refused. Merged from all settings sources (sdk.d.ts
+	// v0.3.353 L10342).
+	Ask []SettingsSandboxNetworkRule `json:"ask,omitempty"`
+	// Deny lists what is always refused. A rule naming only a domain is the
+	// same as a DeniedDomains entry. Merged from all settings sources
+	// (sdk.d.ts v0.3.353 L10389).
+	Deny []SettingsSandboxNetworkRule `json:"deny,omitempty"`
+	// TrustGitOverSSH (macOS only) lists git hosts, each an exact host and
+	// port such as "github.com:22", where the network rules judge git over
+	// SSH by repository: a fetch counts as a POST to git-upload-pack under
+	// the repository's path, a push as one to git-receive-pack. It allows no
+	// host by itself. List only hosts whose SSH and HTTPS repository paths
+	// agree (GitHub and GitLab.com do). An entry counts only if every
+	// settings source with rules on that host lists it too (sdk.d.ts
+	// v0.3.353 L10436).
+	TrustGitOverSSH         []string `json:"trustGitOverSsh,omitempty"`
 	AllowManagedDomainsOnly *bool    `json:"allowManagedDomainsOnly,omitempty"`
 	AllowUnixSockets        []string `json:"allowUnixSockets,omitempty"`
 	AllowAllUnixSockets     *bool    `json:"allowAllUnixSockets,omitempty"`
 	AllowLocalBinding       *bool    `json:"allowLocalBinding,omitempty"`
-	AllowMachLookup         []string `json:"allowMachLookup,omitempty"`
-	HTTPProxyPort           *int     `json:"httpProxyPort,omitempty"`
-	SocksProxyPort          *int     `json:"socksProxyPort,omitempty"`
+	// AllowLocalPorts (macOS only) lists localhost TCP ports sandboxed
+	// commands can connect to directly. The sandbox does not filter what the
+	// program on that port does for them. A local address in DeniedDomains
+	// closes the port. Read from managed settings alone under
+	// StrictAllowlist, AllowManagedDomainsOnly or a managed AllowLocalBinding
+	// of false (sdk.d.ts v0.3.353 L10460).
+	AllowLocalPorts []int    `json:"allowLocalPorts,omitempty"`
+	AllowMachLookup []string `json:"allowMachLookup,omitempty"`
+	HTTPProxyPort   *int     `json:"httpProxyPort,omitempty"`
+	SocksProxyPort  *int     `json:"socksProxyPort,omitempty"`
 	// StrictAllowlist, when true, makes the sandbox runtime deterministically
 	// deny hosts not in AllowedDomains instead of prompting. Enforced for
 	// sandboxed commands only — in-process tools such as WebFetch are not gated.
@@ -2267,6 +2311,198 @@ type SettingsSandboxRipgrep struct {
 type SettingsSandboxTLSTerminate struct {
 	CACertPath string `json:"caCertPath,omitempty"`
 	CAKeyPath  string `json:"caKeyPath,omitempty"`
+	// ExcludeDomains are hosts whose HTTPS is left alone, for programs that
+	// pin certificates or present their own. A request rule narrower than a
+	// whole domain on one of them refuses the whole domain. Ignored on native
+	// Windows (sdk.d.ts v0.3.353 L10482).
+	ExcludeDomains []string `json:"excludeDomains,omitempty"`
+	// OnlyWhereNeeded inspects HTTPS only where a network rule has to read or
+	// ask about requests, or a masked credential can be sent; other allowed
+	// hosts pass through untouched, so WebSockets and programs with their own
+	// certificate authorities work there. Their Host header is not checked,
+	// so a command can reach another host on the same servers. Where managed
+	// settings set sandbox.network, only they can turn this on. Default
+	// false. Ignored on native Windows (sdk.d.ts v0.3.353 L10486).
+	OnlyWhereNeeded *bool `json:"onlyWhereNeeded,omitempty"`
+	// ExtraCACertPaths are PEM files of certificate authorities sandboxed
+	// commands trust too. Ignored on native Windows (sdk.d.ts v0.3.353
+	// L10490).
+	ExtraCACertPaths []string `json:"extraCaCertPaths,omitempty"`
+}
+
+// SettingsSandboxNetworkCovers says what sandbox.network's rules hold.
+type SettingsSandboxNetworkCovers string
+
+const (
+	// SettingsSandboxNetworkCoversCommands holds sandboxed commands only. The
+	// CLI's default.
+	SettingsSandboxNetworkCoversCommands SettingsSandboxNetworkCovers = "commands"
+	// SettingsSandboxNetworkCoversEverything (macOS only) also holds
+	// WebFetch, Claude in Chrome, language servers and plugin programs.
+	SettingsSandboxNetworkCoversEverything SettingsSandboxNetworkCovers = "everything"
+)
+
+// SettingsSandboxNetworkYesLasts says how long a yes on an ask rule's prompt
+// lasts. A yes is never saved.
+type SettingsSandboxNetworkYesLasts string
+
+const (
+	// SettingsSandboxNetworkYesLastsRequest covers the one request.
+	SettingsSandboxNetworkYesLastsRequest SettingsSandboxNetworkYesLasts = "request"
+	// SettingsSandboxNetworkYesLastsSession covers the rest of the session.
+	// A yes to a whole domain always lasts the session.
+	SettingsSandboxNetworkYesLastsSession SettingsSandboxNetworkYesLasts = "session"
+)
+
+// SettingsSandboxNetworkRule is one sandbox.network allow, ask or deny entry.
+//
+// On the wire an entry is either a bare domain string or an object. This
+// type always encodes the object form, which the CLI reads the same way, and
+// decodes either: a bare string becomes a rule whose Domain holds it alone.
+type SettingsSandboxNetworkRule struct {
+	// Domain is one domain or several, each written as in AllowedDomains. In
+	// ask and deny rules a * can stand anywhere. Required.
+	Domain []string `json:"-"`
+	// Access narrows what the rule covers: "read" on an allow rule allows
+	// reads (GET or HEAD with no body) alone; "write" on an ask or deny rule
+	// leaves reads alone. Empty covers reads and writes.
+	Access string `json:"access,omitempty"`
+	// Path names which requests, such as "/api/**". It covers what is under
+	// it, compared decoded, case-insensitively and without the query. Empty
+	// means every path.
+	Path []string `json:"-"`
+	// When is a condition in a subset of CEL over request_method,
+	// request_host, request_port, request_path, request_query and
+	// request_headers. One that fails to run refuses the request.
+	When string `json:"when,omitempty"`
+	// Unless lists what an ask or deny rule leaves alone. Not valid on allow
+	// rules.
+	Unless []SettingsSandboxNetworkException `json:"unless,omitempty"`
+	// Reason says why, for Claude and for the prompt, which shows its first
+	// sentence. Ask and deny rules only.
+	Reason string `json:"reason,omitempty"`
+	// YesLasts is how long a yes on the prompt lasts. Ask rules only.
+	YesLasts SettingsSandboxNetworkYesLasts `json:"yesLasts,omitempty"`
+}
+
+// MarshalJSON emits the object form of a network rule.
+func (r SettingsSandboxNetworkRule) MarshalJSON() ([]byte, error) {
+	type alias SettingsSandboxNetworkRule
+	return json.Marshal(struct {
+		Domain sandboxStringOrList `json:"domain"`
+		Path   sandboxStringOrList `json:"path,omitempty"`
+		alias
+	}{r.Domain, r.Path, alias(r)})
+}
+
+// UnmarshalJSON decodes a network rule given as a bare domain or an object.
+func (r *SettingsSandboxNetworkRule) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*r = SettingsSandboxNetworkRule{}
+		return nil
+	}
+	var domain string
+	if err := json.Unmarshal(data, &domain); err == nil {
+		*r = SettingsSandboxNetworkRule{Domain: []string{domain}}
+		return nil
+	}
+	type alias SettingsSandboxNetworkRule
+	var obj struct {
+		Domain sandboxStringOrList `json:"domain"`
+		Path   sandboxStringOrList `json:"path"`
+		alias
+	}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return fmt.Errorf("sandbox network rule must be a string or an object: %w", err)
+	}
+	*r = SettingsSandboxNetworkRule(obj.alias)
+	r.Domain, r.Path = obj.Domain, obj.Path
+	return nil
+}
+
+// SettingsSandboxNetworkException is one entry of a network rule's Unless
+// list. On the wire it is a bare path string or an object; this type encodes
+// the object form and decodes either, a bare string becoming Path alone.
+type SettingsSandboxNetworkException struct {
+	// Domain narrows the exception to some of the rule's domains. Empty
+	// means all of them.
+	Domain []string `json:"-"`
+	// Path names which requests, as on SettingsSandboxNetworkRule.
+	Path []string `json:"-"`
+	// When is a CEL condition, as on SettingsSandboxNetworkRule.
+	When string `json:"when,omitempty"`
+	// Mutations matches a plain GraphQL POST whose mutations are all on this
+	// list, so an empty non-nil slice matches queries. A request that could
+	// hide a mutation is refused.
+	Mutations []string `json:"mutations,omitempty"`
+}
+
+// MarshalJSON emits the object form of a network rule exception.
+func (e SettingsSandboxNetworkException) MarshalJSON() ([]byte, error) {
+	type alias SettingsSandboxNetworkException
+	out := struct {
+		Domain    sandboxStringOrList `json:"domain,omitempty"`
+		Path      sandboxStringOrList `json:"path,omitempty"`
+		Mutations *[]string           `json:"mutations,omitempty"`
+		alias
+	}{Domain: e.Domain, Path: e.Path, alias: alias(e)}
+	// An empty list is meaningful (match queries only), so keep it on the
+	// wire rather than let omitempty drop it.
+	if e.Mutations != nil {
+		out.Mutations = &e.Mutations
+	}
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON decodes an exception given as a bare path or an object.
+func (e *SettingsSandboxNetworkException) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*e = SettingsSandboxNetworkException{}
+		return nil
+	}
+	var path string
+	if err := json.Unmarshal(data, &path); err == nil {
+		*e = SettingsSandboxNetworkException{Path: []string{path}}
+		return nil
+	}
+	type alias SettingsSandboxNetworkException
+	var obj struct {
+		Domain sandboxStringOrList `json:"domain"`
+		Path   sandboxStringOrList `json:"path"`
+		alias
+	}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return fmt.Errorf("sandbox network rule exception must be a string or an object: %w", err)
+	}
+	*e = SettingsSandboxNetworkException(obj.alias)
+	e.Domain, e.Path = obj.Domain, obj.Path
+	return nil
+}
+
+// sandboxStringOrList is the `string | [string, ...string[]]` the sandbox
+// rules use for domains and paths. One entry encodes as a plain string, more
+// as a list; either decodes.
+type sandboxStringOrList []string
+
+func (l sandboxStringOrList) MarshalJSON() ([]byte, error) {
+	if len(l) == 1 {
+		return json.Marshal(l[0])
+	}
+	return json.Marshal([]string(l))
+}
+
+func (l *sandboxStringOrList) UnmarshalJSON(data []byte) error {
+	var one string
+	if err := json.Unmarshal(data, &one); err == nil {
+		*l = sandboxStringOrList{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(data, &many); err != nil {
+		return fmt.Errorf("want a string or a list of strings: %w", err)
+	}
+	*l = many
+	return nil
 }
 
 // SandboxSettings configures sandbox behavior.
