@@ -1286,6 +1286,7 @@ func TestStreamGetTaskOutput(t *testing.T) {
 				"output":      "line 2\nline 3\n",
 				"total_bytes": 20000,
 				"truncated":   true,
+				"task_id":     "bash_1",
 			}),
 		)
 
@@ -1304,6 +1305,7 @@ func TestStreamGetTaskOutput(t *testing.T) {
 		assert.Equal(t, "line 2\nline 3\n", got.Output)
 		assert.Equal(t, int64(20000), got.TotalBytes)
 		assert.True(t, got.Truncated)
+		assert.Equal(t, "bash_1", got.TaskID)
 	})
 
 	t.Run("error", func(t *testing.T) {

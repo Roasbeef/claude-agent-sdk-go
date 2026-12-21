@@ -270,11 +270,21 @@ type RewindFilesResult struct {
 	// SkippedLinks counts tracked files NOT restored or deleted because a
 	// symlink, hard link, or other non-regular file was detected at the tracked
 	// path (or its parent no longer resolves where it pointed at checkpoint
-	// time, it sits behind a link in a folder sandboxed commands can write,
-	// or its backup could not be safely read). Populated only by a real
-	// (non-dryRun) rewind; absent or 0 means no link-safety refusals occurred.
-	// sdk.d.ts v0.3.330 L3757.
+	// time, it is on another computer and the session was resumed, it sits
+	// behind a link in a folder sandboxed commands can write, its backup
+	// could not be safely read, or a backup failed; see
+	// SkippedForFailedBackup). Populated only by a real (non-dryRun) rewind;
+	// absent or 0 means no link-safety refusals occurred (sdk.d.ts v0.3.353
+	// L4065).
 	SkippedLinks int `json:"skippedLinks,omitempty"`
+	// SkippedForFailedBackup counts files the rewind leaves as they are
+	// because a backup failed: each file whose backup failed at the
+	// checkpoint, every file created since such a failure (it may hold text
+	// moved out of one), and each file edited since that could not be backed
+	// up at all. A real rewind counts them in SkippedLinks too; a DryRun
+	// reports this count as well and leaves these files out of FilesChanged
+	// (sdk.d.ts v0.3.353 L4071).
+	SkippedForFailedBackup int `json:"skippedForFailedBackup,omitempty"`
 }
 
 // ReadFileOptions controls Stream.ReadFile.
@@ -921,6 +931,12 @@ type SDKControlGetTaskOutputResponse struct {
 	// Truncated reports that Output holds only the last 8 KiB of a longer
 	// output.
 	Truncated bool `json:"truncated"`
+	// TaskID is the task this reply answers. Clients sharing a session can
+	// reuse a request_id, so a TaskID that differs from the one you asked
+	// about means the reply is another client's; drop it. Empty from an
+	// older CLI, always so for a local shell task before 2.1.353 (sdk.d.ts
+	// v0.3.353 L5019).
+	TaskID string `json:"task_id,omitempty"`
 }
 
 // SDKControlGetHooksListingResponse is the read-only snapshot of the CLI's
