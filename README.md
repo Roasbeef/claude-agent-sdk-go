@@ -485,7 +485,8 @@ The v0.3.215 catchup added:
   to Anthropic-internal sessions) and the `fork` value on the `SessionStart`
   hook source.
 - `Settings` fields `ProcessWrapper` (corporate launcher argv prefix),
-  `FeedbackDrafts` (`notify`/`quiet`/`off` for the SendFeedback tool), and
+  `FeedbackDrafts` (`notify`/`quiet`/`off` for the SendFeedback tool;
+  deprecated as of v0.3.353, when Claude stopped drafting feedback), and
   `VimInsertModeRemaps` (vim INSERT-mode two-char remaps to `<Esc>`).
 
 PRs in this cycle (squash-merged): #168 anthropicGoogleCloud, #169 assistant
