@@ -1270,6 +1270,20 @@ func TestIntegrationAPIRetryNoResponse(t *testing.T) {
 		"past the first-byte window; parse covered by unit test")
 }
 
+// TestIntegrationAPIRetryUsageLimit is a slot for the v0.3.353 usage_limit
+// field on api_retry. The CLI sets it only while a retry waits on the
+// account's usage limit; against a local API answering 429 with the unified
+// rate-limit headers, a 2.1.353 CLI on an API key retried without emitting
+// api_retry at all. Parse path is covered by unit test; tracked in
+// INTEGRATION-FOLLOWUPS.md.
+func TestIntegrationAPIRetryUsageLimit(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfNoCLI(t)
+
+	t.Skip("not triggerable from CLI: usage_limit needs a subscriber " +
+		"usage-limit wait; parse covered by unit test")
+}
+
 func TestIntegrationTaskLifecycleFields(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfNoCLI(t)
@@ -3609,7 +3623,9 @@ func TestIntegrationAssistantContextUsage(t *testing.T) {
 
 	// Every row must classify, and the rows that count toward the window have
 	// to add up to the reported total. Deferred rows are out-of-window tool
-	// schemas, so they are excluded from that sum.
+	// schemas, so they are excluded from that sum. From 2.1.353 each row
+	// also carries its stable id.
+	stableIDs := compareDottedVersions(installedCLIVersion(t), "2.1.353") >= 0
 	var inWindow int
 	for _, cat := range usage.Categories {
 		assert.Contains(t, []ContextUsageCategoryKind{
@@ -3618,6 +3634,9 @@ func TestIntegrationAssistantContextUsage(t *testing.T) {
 			ContextUsageBuffer,
 			ContextUsageDeferred,
 		}, cat.Kind, "unclassified category row %q", cat.Name)
+		if stableIDs {
+			assert.NotEmpty(t, cat.ID, "row %q has no id", cat.Name)
+		}
 
 		if cat.Kind == ContextUsageUsed {
 			inWindow += cat.Tokens
@@ -8229,8 +8248,9 @@ func TestIntegrationSettingsDeliveryInitialize(t *testing.T) {
 	assert.Equal(t, toolUseID, result.PermissionDenials[0].ToolUseID)
 }
 
-// TestIntegrationSettingsV0_3_346RealCLI sends the v0.3.346 --settings
-// additions to CLI 2.1.346 and reads them back through get_settings. The
+// TestIntegrationSettingsV0_3_346RealCLI sends the v0.3.346 settings
+// additions (allowManagedExcludedCommandsOnly through managed settings, the
+// rest through --settings) and reads them back through get_settings. The
 // empty customHeadersHelper is the point of its *string: it has to survive
 // the CLI's merge as "" to turn off a helper from user settings.
 // lockedEffortLevel and webFetchAllowRulesSkipAsk are managed-only, and
@@ -8247,11 +8267,18 @@ func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
 		WithSettings(Settings{
 			CustomHeadersHelper: &noHeadersHelper,
 			Sandbox: &SettingsSandbox{
-				AllowNewRepositories:             &allowNewRepos,
-				AllowManagedExcludedCommandsOnly: &managedOnly,
+				AllowNewRepositories: &allowNewRepos,
 				Credentials: &SettingsSandboxCredentials{
 					Preset: SettingsSandboxCredentialsPresetNone,
 				},
+			},
+		}),
+		// allowManagedExcludedCommandsOnly is a managed key: 2.1.353 drops
+		// it from --settings, and as a restrictive true it survives the
+		// inline managed-settings filter.
+		WithManagedSettings(Settings{
+			Sandbox: &SettingsSandbox{
+				AllowManagedExcludedCommandsOnly: &managedOnly,
 			},
 		}),
 	)

@@ -4493,6 +4493,53 @@ func TestGetHookInput_UserPromptSubmit_Source(t *testing.T) {
 	})
 }
 
+func TestGetHookInput_UserPromptSubmit_Attachments(t *testing.T) {
+	want := []UserPromptAttachment{
+		{Type: "image", MediaType: "image/png", FilePath: "/tmp/image-1.png"},
+		{Type: "document", MediaType: "application/pdf"},
+	}
+	raw := []interface{}{
+		map[string]interface{}{
+			"type": "image", "media_type": "image/png",
+			"file_path": "/tmp/image-1.png",
+		},
+		map[string]interface{}{
+			"type": "document", "media_type": "application/pdf",
+		},
+		"not an object",
+	}
+
+	assertLegacyHookInput(t, map[string]interface{}{
+		"hook_event":  "UserPromptSubmit",
+		"prompt":      "look",
+		"attachments": raw,
+	}, func(input HookInput) {
+		ev, ok := input.(UserPromptSubmitInput)
+		require.True(t, ok)
+		assert.Equal(t, want, ev.Attachments)
+	})
+
+	assertSDKHookInput(t, map[string]interface{}{
+		"hook_event_name": "UserPromptSubmit",
+		"prompt":          "look",
+		"attachments":     raw,
+	}, func(input HookInput) {
+		ev, ok := input.(UserPromptSubmitInput)
+		require.True(t, ok)
+		assert.Equal(t, want, ev.Attachments)
+	})
+
+	// No attachments leaves the field nil.
+	assertSDKHookInput(t, map[string]interface{}{
+		"hook_event_name": "UserPromptSubmit",
+		"prompt":          "look",
+	}, func(input HookInput) {
+		ev, ok := input.(UserPromptSubmitInput)
+		require.True(t, ok)
+		assert.Nil(t, ev.Attachments)
+	})
+}
+
 func TestGetHookInput_SessionStart_ForkSource(t *testing.T) {
 	assertSDKHookInput(t, map[string]interface{}{
 		"hook_event_name": "SessionStart",

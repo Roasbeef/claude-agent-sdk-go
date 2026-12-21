@@ -3218,6 +3218,35 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 	})
 }
 
+func TestSettingsV0_3_353FieldsJSON(t *testing.T) {
+	in := Settings{
+		PluginRedirects: map[string]string{"tool@old": "tool@new"},
+		InferenceIdpOidc: map[string]interface{}{
+			"clientId": "cid", "issuer": "https://idp.example",
+			"redirectPort": 8765.0,
+		},
+	}
+	data, err := json.Marshal(in)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"pluginRedirects": {"tool@old": "tool@new"},
+		"inferenceIdpOidc": {
+			"clientId": "cid", "issuer": "https://idp.example",
+			"redirectPort": 8765
+		}
+	}`, string(data))
+
+	var out Settings
+	require.NoError(t, json.Unmarshal(data, &out))
+	assert.Equal(t, in.PluginRedirects, out.PluginRedirects)
+	assert.Equal(t, in.InferenceIdpOidc, out.InferenceIdpOidc)
+
+	bare, err := json.Marshal(Settings{})
+	require.NoError(t, err)
+	assert.NotContains(t, string(bare), "pluginRedirects")
+	assert.NotContains(t, string(bare), "inferenceIdpOidc")
+}
+
 func TestSettingsSandboxFilesystemRulesJSON(t *testing.T) {
 	in := SettingsSandbox{
 		Limits: SettingsSandboxLimitsNetwork,

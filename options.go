@@ -724,6 +724,20 @@ type Settings struct {
 	DisableCommandPluginSources *bool `json:"disableCommandPluginSources,omitempty"`
 	// PluginSuggestionMarketplaces names managed marketplaces whose plugins may surface as contextual install suggestions. Honored only from managed settings. Mirrors sdk.d.ts v0.3.168 L5242.
 	PluginSuggestionMarketplaces []string `json:"pluginSuggestionMarketplaces,omitempty"`
+	// PluginRedirects moves users from one plugin id to another:
+	// {"<plugin>@<old-marketplace>": "<plugin>@<new-marketplace>"}. A user
+	// who enabled (or turned off) the old id is treated as having done so to
+	// the new one once the new marketplace is registered from the source
+	// managed settings declare in extraKnownMarketplaces (or is an official
+	// one), is allowed, and lists the plugin. Set the new id in managed
+	// enabledPlugins too, redirect a plugin together with its dependencies
+	// and the plugins that depend on it (a dependent left on the old id
+	// fails to load), and write the final id: an entry whose target is itself redirected is
+	// ignored. Ids in managed prependPlugins or appendPlugins are not
+	// redirected. Honored only from managed settings; ignored in user,
+	// project and local settings and in --managed-settings (sdk.d.ts
+	// v0.3.353 L10223).
+	PluginRedirects map[string]string `json:"pluginRedirects,omitempty"`
 	// ForceLoginMethod pins the login flow: "claudeai" for a Claude subscription (individual, Team, or Enterprise plans), "console" for Console billing, "gateway" for the Cloud gateway OIDC device flow (the "gateway" variant was added in v0.3.168). Mirrors sdk.d.ts v0.3.325 L9335.
 	ForceLoginMethod string `json:"forceLoginMethod,omitempty"`
 	// ForceLoginGatewayURL is the Cloud gateway URL to pre-fill during
@@ -752,6 +766,19 @@ type Settings struct {
 	GatewayInternalNetworks []string    `json:"gatewayInternalNetworks,omitempty"`
 	ForceLoginGatewayURL    string      `json:"forceLoginGatewayUrl,omitempty"`
 	ForceLoginOrgUUID       interface{} `json:"forceLoginOrgUUID,omitempty"`
+	// InferenceIdpOidc is the identity provider people sign in to, with
+	// /login or claude auth login, for the gateway ANTHROPIC_BASE_URL names
+	// in the same managed settings' env. Its token is then the only
+	// credential sent there. Takes the value of Claude Desktop's
+	// inferenceIdpOidc: clientId, issuer (or authorizationUrl and tokenUrl),
+	// and optional scopes, bearerTokenType ("id_token" by default, or
+	// "access_token"), appendOfflineAccess, resource, redirectHost and
+	// redirectPort. The provider must allow
+	// http://127.0.0.1:<port>/gateway-sign-in/callback; the port changes at
+	// each sign-in unless redirectPort pins it. Kept as a raw map since the
+	// d.ts leaves it open. Honored only from MDM or managed-settings.json
+	// (sdk.d.ts v0.3.353 L10241).
+	InferenceIdpOidc map[string]interface{} `json:"inferenceIdpOidc,omitempty"`
 	// AllowNestedModelAccessUnderForceLogin, on self-hosted runner hosts
 	// only, lets a Claude Code started by a runner session's command use the
 	// runner's model access (--nested-model-access) when ForceLoginOrgUUID or
@@ -1130,10 +1157,10 @@ type Settings struct {
 	// settings file, and user settings, in that precedence order; project and
 	// local settings are ignored (sdk.d.ts v0.3.215).
 	ProcessWrapper string `json:"processWrapper,omitempty"`
-	// FeedbackDrafts controls the model-drafted feedback tool (SendFeedback):
-	// "notify" (default) shows a one-line notice when a draft is queued,
-	// "quiet" shows only the footer counter, and "off" disables the tool
-	// entirely so drafts are never queued (sdk.d.ts v0.3.215).
+	// FeedbackDrafts once controlled the model-drafted feedback tool.
+	//
+	// Deprecated: Claude no longer drafts feedback; the CLI still loads
+	// settings that hold it (sdk.d.ts v0.3.353 L10709).
 	FeedbackDrafts string `json:"feedbackDrafts,omitempty"`
 }
 
@@ -4023,6 +4050,23 @@ type UserPromptSubmitInput struct {
 	// SessionTitle is the optional user-facing session label from TS L6094.
 	// Nil means the field was absent on the wire.
 	SessionTitle *string `json:"session_title,omitempty"`
+	// Attachments are the images and documents sent with the prompt. Nil
+	// when there are none; files the prompt names by path are not listed
+	// (sdk.d.ts v0.3.353 L11832).
+	Attachments []UserPromptAttachment `json:"attachments,omitempty"`
+}
+
+// UserPromptAttachment is an image or document sent with a prompt, as a
+// UserPromptSubmit hook sees it.
+type UserPromptAttachment struct {
+	// Type is "image" or "document".
+	Type string `json:"type"`
+	// MediaType is the MIME type, e.g. "image/png". Empty when the CLI
+	// doesn't report one.
+	MediaType string `json:"media_type,omitempty"`
+	// FilePath is a saved copy of the image. Empty for documents, and for an
+	// image the CLI could not save.
+	FilePath string `json:"file_path,omitempty"`
 }
 
 // HookType implements HookInput.
