@@ -3830,6 +3830,25 @@ func TestParseMessageAPIRetry(t *testing.T) {
 				ResetsAt:      1797872972,
 			},
 		},
+		{
+			// rate_limit_type is absent when the API didn't name a limit.
+			name: "usage limit with no named limit",
+			input: `{
+				"type": "system",
+				"subtype": "api_retry",
+				"attempt": 1,
+				"max_retries": 10,
+				"retry_delay_ms": 60000,
+				"error_status": 429,
+				"error": "rate_limit",
+				"usage_limit": {"resets_at": 1797872972},
+				"uuid": "550e8400-e29b-41d4-a716-446655440204",
+				"session_id": "sess_misc_001"
+			}`,
+			wantErrorStatus: intPtr(429),
+			wantError:       APIRetryErrorRateLimit,
+			wantUsageLimit:  &APIRetryUsageLimit{ResetsAt: 1797872972},
+		},
 	}
 
 	for _, tt := range tests {
