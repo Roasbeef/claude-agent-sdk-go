@@ -3933,6 +3933,23 @@ type UserPromptSubmitInput struct {
 	// SessionTitle is the optional user-facing session label from TS L6094.
 	// Nil means the field was absent on the wire.
 	SessionTitle *string `json:"session_title,omitempty"`
+	// Attachments are the images and documents sent with the prompt. Nil
+	// when there are none; files the prompt names by path are not listed
+	// (sdk.d.ts v0.3.353 L11832).
+	Attachments []UserPromptAttachment `json:"attachments,omitempty"`
+}
+
+// UserPromptAttachment is an image or document sent with a prompt, as a
+// UserPromptSubmit hook sees it.
+type UserPromptAttachment struct {
+	// Type is "image" or "document".
+	Type string `json:"type"`
+	// MediaType is the MIME type, e.g. "image/png". Empty when the CLI
+	// doesn't report one.
+	MediaType string `json:"media_type,omitempty"`
+	// FilePath is a saved copy of the image. Empty for documents, and for an
+	// image the CLI could not save.
+	FilePath string `json:"file_path,omitempty"`
 }
 
 // HookType implements HookInput.
