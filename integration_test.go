@@ -1270,6 +1270,20 @@ func TestIntegrationAPIRetryNoResponse(t *testing.T) {
 		"past the first-byte window; parse covered by unit test")
 }
 
+// TestIntegrationAPIRetryUsageLimit is a slot for the v0.3.353 usage_limit
+// field on api_retry. The CLI sets it only while a retry waits on the
+// account's usage limit; against a local API answering 429 with the unified
+// rate-limit headers, a 2.1.353 CLI on an API key retried without emitting
+// api_retry at all. Parse path is covered by unit test; tracked in
+// INTEGRATION-FOLLOWUPS.md.
+func TestIntegrationAPIRetryUsageLimit(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfNoCLI(t)
+
+	t.Skip("not triggerable from CLI: usage_limit needs a subscriber " +
+		"usage-limit wait; parse covered by unit test")
+}
+
 func TestIntegrationTaskLifecycleFields(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfNoCLI(t)
@@ -3609,7 +3623,9 @@ func TestIntegrationAssistantContextUsage(t *testing.T) {
 
 	// Every row must classify, and the rows that count toward the window have
 	// to add up to the reported total. Deferred rows are out-of-window tool
-	// schemas, so they are excluded from that sum.
+	// schemas, so they are excluded from that sum. From 2.1.353 each row
+	// also carries its stable id.
+	stableIDs := compareDottedVersions(installedCLIVersion(t), "2.1.353") >= 0
 	var inWindow int
 	for _, cat := range usage.Categories {
 		assert.Contains(t, []ContextUsageCategoryKind{
@@ -3618,6 +3634,9 @@ func TestIntegrationAssistantContextUsage(t *testing.T) {
 			ContextUsageBuffer,
 			ContextUsageDeferred,
 		}, cat.Kind, "unclassified category row %q", cat.Name)
+		if stableIDs {
+			assert.NotEmpty(t, cat.ID, "row %q has no id", cat.Name)
+		}
 
 		if cat.Kind == ContextUsageUsed {
 			inWindow += cat.Tokens
