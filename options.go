@@ -3,6 +3,7 @@ package claudeagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -2230,16 +2231,17 @@ type SettingsSandboxNetwork struct {
 	DeniedDomains  []string                     `json:"deniedDomains,omitempty"`
 	// Allow lists what sandboxed commands may reach without a prompt: whole
 	// domains, or parts of one. A request to a domain that only narrower
-	// entries name is asked about, even if AllowedDomains has it. macOS only
-	// for anything narrower than a whole domain; on Linux and Windows use
-	// AllowedDomains. A deny beats an ask and an ask beats an allow, in any
-	// order and from any settings. A rule narrower than a domain needs
+	// entries name is asked about, even if AllowedDomains has it. macOS
+	// only: on Linux and Windows the CLI drops allow and ask rules and keeps
+	// only whole-domain deny rules, so use AllowedDomains there. A deny
+	// beats an ask and an ask beats an allow, in any order and from any
+	// settings. A rule narrower than a domain needs
 	// TLSTerminate from the start of the session, else the whole domain is
 	// refused (sdk.d.ts v0.3.353 L10321).
 	Allow []SettingsSandboxNetworkRule `json:"allow,omitempty"`
 	// Ask lists what is refused until allowed on a prompt. With
 	// StrictAllowlist or AllowManagedDomainsOnly, or where nobody can be
-	// asked, it stays refused. Merged from all settings sources (sdk.d.ts
+	// asked, it stays refused. macOS only, as with Allow. Merged from all settings sources (sdk.d.ts
 	// v0.3.353 L10342).
 	Ask []SettingsSandboxNetworkRule `json:"ask,omitempty"`
 	// Deny lists what is always refused. A rule naming only a domain is the
@@ -2354,29 +2356,48 @@ const (
 	SettingsSandboxNetworkYesLastsSession SettingsSandboxNetworkYesLasts = "session"
 )
 
+// SettingsSandboxNetworkAccess narrows a network rule to reads or writes. A
+// read is a GET or HEAD request with no body; anything else is a write.
+type SettingsSandboxNetworkAccess string
+
+const (
+	// SettingsSandboxNetworkAccessRead makes an allow rule allow reads
+	// alone. Valid on allow rules only.
+	SettingsSandboxNetworkAccessRead SettingsSandboxNetworkAccess = "read"
+	// SettingsSandboxNetworkAccessWrite makes an ask or deny rule leave
+	// reads alone. Valid on ask and deny rules only.
+	SettingsSandboxNetworkAccessWrite SettingsSandboxNetworkAccess = "write"
+)
+
 // SettingsSandboxNetworkRule is one sandbox.network allow, ask or deny entry.
 //
 // On the wire an entry is either a bare domain string or an object. This
 // type always encodes the object form, which the CLI reads the same way, and
 // decodes either: a bare string becomes a rule whose Domain holds it alone.
+//
+// The CLI checks rule objects strictly and does not reject a session over
+// one it can't read: it disables such an allow rule and widens such an ask
+// or deny rule to the whole domain. So a field set on the wrong kind of rule
+// (Unless, Reason or YesLasts on an allow rule, AccessRead on a deny rule)
+// changes what the rule does rather than failing.
 type SettingsSandboxNetworkRule struct {
 	// Domain is one domain or several, each written as in AllowedDomains. In
-	// ask and deny rules a * can stand anywhere. Required.
+	// ask and deny rules a * can stand anywhere. Required: MarshalJSON
+	// refuses a rule without one, since the CLI reads a missing domain as
+	// every host.
 	Domain []string `json:"-"`
-	// Access narrows what the rule covers: "read" on an allow rule allows
-	// reads (GET or HEAD with no body) alone; "write" on an ask or deny rule
-	// leaves reads alone. Empty covers reads and writes.
-	Access string `json:"access,omitempty"`
+	// Access narrows what the rule covers. Empty covers reads and writes.
+	Access SettingsSandboxNetworkAccess `json:"access,omitempty"`
 	// Path names which requests, such as "/api/**". It covers what is under
-	// it, compared decoded, case-insensitively and without the query. Empty
+	// it, but a glob in an allow rule or in Unless matches exactly. It is
+	// compared decoded, case-insensitively and without the query. Empty
 	// means every path.
 	Path []string `json:"-"`
 	// When is a condition in a subset of CEL over request_method,
 	// request_host, request_port, request_path, request_query and
 	// request_headers. One that fails to run refuses the request.
 	When string `json:"when,omitempty"`
-	// Unless lists what an ask or deny rule leaves alone. Not valid on allow
-	// rules.
+	// Unless lists what an ask or deny rule leaves alone.
 	Unless []SettingsSandboxNetworkException `json:"unless,omitempty"`
 	// Reason says why, for Claude and for the prompt, which shows its first
 	// sentence. Ask and deny rules only.
@@ -2387,6 +2408,9 @@ type SettingsSandboxNetworkRule struct {
 
 // MarshalJSON emits the object form of a network rule.
 func (r SettingsSandboxNetworkRule) MarshalJSON() ([]byte, error) {
+	if len(r.Domain) == 0 {
+		return nil, errors.New("sandbox network rule needs a domain")
+	}
 	type alias SettingsSandboxNetworkRule
 	return json.Marshal(struct {
 		Domain sandboxStringOrList `json:"domain"`
@@ -2397,27 +2421,33 @@ func (r SettingsSandboxNetworkRule) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON decodes a network rule given as a bare domain or an object.
 func (r *SettingsSandboxNetworkRule) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
-		*r = SettingsSandboxNetworkRule{}
-		return nil
-	}
-	var domain string
-	if err := json.Unmarshal(data, &domain); err == nil {
+	switch {
+	case len(data) > 0 && data[0] == '"':
+		var domain string
+		if err := json.Unmarshal(data, &domain); err != nil {
+			return err
+		}
 		*r = SettingsSandboxNetworkRule{Domain: []string{domain}}
 		return nil
+
+	case len(data) > 0 && data[0] == '{':
+		type alias SettingsSandboxNetworkRule
+		var obj struct {
+			Domain sandboxStringOrList `json:"domain"`
+			Path   sandboxStringOrList `json:"path"`
+			alias
+		}
+		if err := json.Unmarshal(data, &obj); err != nil {
+			return fmt.Errorf("decode sandbox network rule: %w", err)
+		}
+		*r = SettingsSandboxNetworkRule(obj.alias)
+		r.Domain, r.Path = obj.Domain, obj.Path
+		return nil
 	}
-	type alias SettingsSandboxNetworkRule
-	var obj struct {
-		Domain sandboxStringOrList `json:"domain"`
-		Path   sandboxStringOrList `json:"path"`
-		alias
-	}
-	if err := json.Unmarshal(data, &obj); err != nil {
-		return fmt.Errorf("sandbox network rule must be a string or an object: %w", err)
-	}
-	*r = SettingsSandboxNetworkRule(obj.alias)
-	r.Domain, r.Path = obj.Domain, obj.Path
-	return nil
+
+	// null included: zeroing it would re-encode as a rule on every host.
+	return fmt.Errorf("sandbox network rule must be a string or an "+
+		"object, got %s", data)
 }
 
 // SettingsSandboxNetworkException is one entry of a network rule's Unless
@@ -2456,32 +2486,40 @@ func (e SettingsSandboxNetworkException) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON decodes an exception given as a bare path or an object.
 func (e *SettingsSandboxNetworkException) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
-		*e = SettingsSandboxNetworkException{}
-		return nil
-	}
-	var path string
-	if err := json.Unmarshal(data, &path); err == nil {
+	switch {
+	case len(data) > 0 && data[0] == '"':
+		var path string
+		if err := json.Unmarshal(data, &path); err != nil {
+			return err
+		}
 		*e = SettingsSandboxNetworkException{Path: []string{path}}
 		return nil
+
+	case len(data) > 0 && data[0] == '{':
+		type alias SettingsSandboxNetworkException
+		var obj struct {
+			Domain sandboxStringOrList `json:"domain"`
+			Path   sandboxStringOrList `json:"path"`
+			alias
+		}
+		if err := json.Unmarshal(data, &obj); err != nil {
+			return fmt.Errorf("decode sandbox network rule exception: %w",
+				err)
+		}
+		*e = SettingsSandboxNetworkException(obj.alias)
+		e.Domain, e.Path = obj.Domain, obj.Path
+		return nil
 	}
-	type alias SettingsSandboxNetworkException
-	var obj struct {
-		Domain sandboxStringOrList `json:"domain"`
-		Path   sandboxStringOrList `json:"path"`
-		alias
-	}
-	if err := json.Unmarshal(data, &obj); err != nil {
-		return fmt.Errorf("sandbox network rule exception must be a string or an object: %w", err)
-	}
-	*e = SettingsSandboxNetworkException(obj.alias)
-	e.Domain, e.Path = obj.Domain, obj.Path
-	return nil
+
+	// null included: zeroing it would re-encode as {}, which exempts every
+	// request from the rule.
+	return fmt.Errorf("sandbox network rule exception must be a string or "+
+		"an object, got %s", data)
 }
 
 // sandboxStringOrList is the `string | [string, ...string[]]` the sandbox
 // rules use for domains and paths. One entry encodes as a plain string, more
-// as a list; either decodes.
+// as a list; either decodes, and null decodes to nil.
 type sandboxStringOrList []string
 
 func (l sandboxStringOrList) MarshalJSON() ([]byte, error) {
@@ -2492,8 +2530,15 @@ func (l sandboxStringOrList) MarshalJSON() ([]byte, error) {
 }
 
 func (l *sandboxStringOrList) UnmarshalJSON(data []byte) error {
-	var one string
-	if err := json.Unmarshal(data, &one); err == nil {
+	if string(data) == "null" {
+		*l = nil
+		return nil
+	}
+	if len(data) > 0 && data[0] == '"' {
+		var one string
+		if err := json.Unmarshal(data, &one); err != nil {
+			return err
+		}
 		*l = sandboxStringOrList{one}
 		return nil
 	}

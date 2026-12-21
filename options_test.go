@@ -3084,13 +3084,13 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 				{Domain: []string{"example.com"}},
 				{
 					Domain: []string{"api.example.com", "cdn.example.com"},
-					Access: "read",
+					Access: SettingsSandboxNetworkAccessRead,
 					Path:   []string{"/v1/**"},
 				},
 			},
 			Ask: []SettingsSandboxNetworkRule{{
 				Domain:   []string{"github.com"},
-				Access:   "write",
+				Access:   SettingsSandboxNetworkAccessWrite,
 				When:     "request_path.matches('^/repos/')",
 				Reason:   "Pushes change shared state.",
 				YesLasts: SettingsSandboxNetworkYesLastsRequest,
@@ -3160,9 +3160,37 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 		assert.Nil(t, out.Deny[0].Unless[0].Mutations)
 	})
 
-	t.Run("a non-string non-object rule is an error", func(t *testing.T) {
+	t.Run("malformed entries are errors, not zero rules", func(t *testing.T) {
+		for _, in := range []string{
+			`{"allow": [42]}`,
+			// A zeroed rule would re-encode as one on every host, and a
+			// zeroed exception as {}, which exempts every request.
+			`{"deny": [null]}`,
+			`{"deny": [{"domain": "x.test", "unless": [null]}]}`,
+		} {
+			var out SettingsSandboxNetwork
+			assert.Error(t, json.Unmarshal([]byte(in), &out), in)
+		}
+
 		var out SettingsSandboxNetwork
-		assert.Error(t, json.Unmarshal([]byte(`{"allow": [42]}`), &out))
+		err := json.Unmarshal([]byte(`{"allow": [{"domain": "x.test", "path": 5}]}`), &out)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "decode sandbox network rule",
+			"an object's own field error should come through")
+	})
+
+	t.Run("null domain and path decode to nil", func(t *testing.T) {
+		var out SettingsSandboxNetworkRule
+		require.NoError(t, json.Unmarshal(
+			[]byte(`{"domain": "x.test", "path": null}`), &out))
+		assert.Nil(t, out.Path)
+	})
+
+	t.Run("a rule without a domain does not encode", func(t *testing.T) {
+		_, err := json.Marshal(SettingsSandboxNetwork{
+			Deny: []SettingsSandboxNetworkRule{{Path: []string{"/x"}}},
+		})
+		assert.Error(t, err)
 	})
 
 	t.Run("new fields omit when unset", func(t *testing.T) {
