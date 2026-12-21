@@ -8246,11 +8246,18 @@ func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
 		WithSettings(Settings{
 			CustomHeadersHelper: &noHeadersHelper,
 			Sandbox: &SettingsSandbox{
-				AllowNewRepositories:             &allowNewRepos,
-				AllowManagedExcludedCommandsOnly: &managedOnly,
+				AllowNewRepositories: &allowNewRepos,
 				Credentials: &SettingsSandboxCredentials{
 					Preset: SettingsSandboxCredentialsPresetNone,
 				},
+			},
+		}),
+		// allowManagedExcludedCommandsOnly is a managed key: 2.1.353 drops
+		// it from --settings, and as a restrictive true it survives the
+		// inline managed-settings filter.
+		WithManagedSettings(Settings{
+			Sandbox: &SettingsSandbox{
+				AllowManagedExcludedCommandsOnly: &managedOnly,
 			},
 		}),
 	)
