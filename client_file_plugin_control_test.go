@@ -26,10 +26,11 @@ func TestStreamRewindFilesNoOpts(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		stream, transport, _ := newStreamControlTest(
 			successSDKControlResponseWithPayload(map[string]interface{}{
-				"canRewind":    true,
-				"filesChanged": []interface{}{"a", "b"},
-				"insertions":   float64(3),
-				"skippedLinks": float64(2),
+				"canRewind":              true,
+				"filesChanged":           []interface{}{"a", "b"},
+				"insertions":             float64(3),
+				"skippedLinks":           float64(2),
+				"skippedForFailedBackup": float64(1),
 			}),
 		)
 
@@ -45,6 +46,7 @@ func TestStreamRewindFilesNoOpts(t *testing.T) {
 		assert.Equal(t, []string{"a", "b"}, got.FilesChanged)
 		assert.Equal(t, 3, got.Insertions)
 		assert.Equal(t, 2, got.SkippedLinks)
+		assert.Equal(t, 1, got.SkippedForFailedBackup)
 
 		assert.JSONEq(t,
 			`{"type":"control_request","request_id":"req_1","request":{"subtype":"rewind_files","user_message_id":"user-msg-1"}}`,
