@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -8290,4 +8291,92 @@ func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
 	require.NotNil(t, sandbox.Credentials)
 	assert.Equal(t, SettingsSandboxCredentialsPresetNone,
 		sandbox.Credentials.Preset)
+}
+
+// TestIntegrationSandboxNetworkRulesRealCLI sends the v0.3.353 sandbox network
+// fields through --settings and reads them back from get_settings. Off macOS
+// the CLI keeps only a whole-domain deny rule, folded into deniedDomains, so
+// that fold is what proves it parsed the rule encoding; the narrower rules
+// are sent so a shape it rejects would still fail the session.
+func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.353")
+
+	onlyWhereNeeded := true
+	opts := append(isolatedClientOptions(t),
+		WithSettings(Settings{
+			Sandbox: &SettingsSandbox{
+				Network: &SettingsSandboxNetwork{
+					Covers: SettingsSandboxNetworkCoversCommands,
+					Allow: []SettingsSandboxNetworkRule{{
+						Domain: []string{"api.example.com"},
+						Access: "read",
+						Path:   []string{"/v1/**"},
+					}},
+					Ask: []SettingsSandboxNetworkRule{{
+						Domain:   []string{"github.com"},
+						Access:   "write",
+						Reason:   "Pushes change shared state.",
+						YesLasts: SettingsSandboxNetworkYesLastsRequest,
+						Unless: []SettingsSandboxNetworkException{{
+							Path:      []string{"/graphql"},
+							Mutations: []string{},
+						}},
+					}},
+					Deny:            []SettingsSandboxNetworkRule{{Domain: []string{"evil.test"}}},
+					TrustGitOverSSH: []string{"github.com:22"},
+					AllowLocalPorts: []int{5432},
+					TLSTerminate: &SettingsSandboxTLSTerminate{
+						ExcludeDomains:   []string{"pinned.example"},
+						OnlyWhereNeeded:  &onlyWhereNeeded,
+						ExtraCACertPaths: []string{"/etc/ssl/corp.pem"},
+					},
+				},
+			},
+		}),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	stream, err := client.Stream(ctx)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	resp, err := stream.sendSDKControlRequest(ctx, SDKControlRequestBody{
+		Subtype: "get_settings",
+	})
+	require.NoError(t, err)
+
+	raw, err := json.Marshal(resp.Response.Response)
+	require.NoError(t, err)
+	var got struct {
+		Effective Settings `json:"effective"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &got), "effective: %s", raw)
+
+	require.NotNil(t, got.Effective.Sandbox, "effective: %s", raw)
+	nw := got.Effective.Sandbox.Network
+	require.NotNil(t, nw, "effective: %s", raw)
+
+	assert.Equal(t, SettingsSandboxNetworkCoversCommands, nw.Covers)
+	if runtime.GOOS == "darwin" {
+		assert.NotEmpty(t, nw.Allow, "effective: %s", raw)
+		assert.NotEmpty(t, nw.Ask, "effective: %s", raw)
+	}
+	denied := append([]string(nil), nw.DeniedDomains...)
+	for _, rule := range nw.Deny {
+		denied = append(denied, rule.Domain...)
+	}
+	assert.Contains(t, denied, "evil.test", "effective: %s", raw)
+	assert.Equal(t, []string{"github.com:22"}, nw.TrustGitOverSSH)
+	assert.Equal(t, []int{5432}, nw.AllowLocalPorts)
+	require.NotNil(t, nw.TLSTerminate)
+	assert.Equal(t, []string{"pinned.example"}, nw.TLSTerminate.ExcludeDomains)
+	require.NotNil(t, nw.TLSTerminate.OnlyWhereNeeded)
+	assert.True(t, *nw.TLSTerminate.OnlyWhereNeeded)
+	assert.Equal(t, []string{"/etc/ssl/corp.pem"}, nw.TLSTerminate.ExtraCACertPaths)
 }
