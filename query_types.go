@@ -639,8 +639,9 @@ type ContextUsageCategory struct {
 	Kind ContextUsageCategoryKind `json:"kind,omitempty"`
 }
 
-// ContextUsageCategoryID identifies a get_context_usage category row. Open
-// set: a newer CLI may send values not listed here.
+// ContextUsageCategoryID identifies a context-usage category row, on both
+// get_context_usage and the /context result's context_usage. Open set: a
+// newer CLI may send values not listed here.
 type ContextUsageCategoryID string
 
 const (

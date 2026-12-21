@@ -449,6 +449,12 @@ type AssistantContextUsageCategory struct {
 	Tokens int    `json:"tokens"`
 
 	Kind ContextUsageCategoryKind `json:"kind"`
+
+	// ID says which row this is, the same identifiers get_context_usage rows
+	// carry (see ContextUsageCategory.ID). Match a particular row on it
+	// rather than on Name. Empty from a CLI that predates it; treat an
+	// unknown value as empty (sdk.d.ts v0.3.353 L4570).
+	ID ContextUsageCategoryID `json:"id,omitempty"`
 }
 
 // ContextUsageCategoryKind classifies a context-usage category row.
@@ -1682,6 +1688,8 @@ const (
 	// person's 5-hour usage limit reached the share of it they budgeted for
 	// this session (sdk.d.ts v0.3.346 L11208).
 	TerminalReasonFiveHourLineReached TerminalReason = "five_hour_line_reached"
+	// TerminalReasonConversationEnded (sdk.d.ts v0.3.353 L11610).
+	TerminalReasonConversationEnded TerminalReason = "conversation_ended"
 )
 
 // FastModeState is the current state of Claude Code fast mode.
@@ -2436,8 +2444,21 @@ type APIRetryMessage struct {
 	// consumer tracking attempts against a budget must not mix the two
 	// (sdk.d.ts v0.3.263 L3307).
 	NoResponse *APIRetryNoResponse `json:"no_response,omitempty"`
+	// UsageLimit is set only while the retry waits for the account's usage
+	// limit to reset. One wait lasts at most six hours, so a retry can come
+	// before ResetsAt and be refused again (sdk.d.ts v0.3.353 L4275).
+	UsageLimit *APIRetryUsageLimit `json:"usage_limit,omitempty"`
 	UUID       string              `json:"uuid"`       // Unique message ID
 	SessionID  string              `json:"session_id"` // Session identifier
+}
+
+// APIRetryUsageLimit names the usage limit an APIRetryMessage waits on.
+type APIRetryUsageLimit struct {
+	// RateLimitType is which limit, from the RateLimitType values; a newer
+	// CLI may send others. Empty when the API didn't name one.
+	RateLimitType RateLimitType `json:"rate_limit_type,omitempty"`
+	// ResetsAt is when the limit resets, in unix seconds.
+	ResetsAt int64 `json:"resets_at"`
 }
 
 // APIRetryNoResponse reports how long a first-byte timeout waited and how long
