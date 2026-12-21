@@ -2423,9 +2423,13 @@ const SettingsSandboxFilesystemAccessWrite SettingsSandboxFilesystemAccess = "wr
 // entry: a bare path or {"path": …, "access": …} on the wire. This type
 // always encodes the object form and decodes either, a bare string becoming
 // Path alone.
+//
+// The CLI checks rule objects strictly: it silently drops an allow rule
+// carrying Access, and widens a deny rule it can't read to a full deny.
 type SettingsSandboxFilesystemRule struct {
-	// Path is one path or several. Required: MarshalJSON refuses a rule
-	// without one.
+	// Path is one path or several. Required: the CLI throws away the whole
+	// sandbox block over a rule with no path, every other deny with it, so
+	// MarshalJSON refuses one.
 	Path []string `json:"-"`
 	// Access "write" on a deny rule leaves reads alone. Not valid on allow
 	// rules, which have no access.

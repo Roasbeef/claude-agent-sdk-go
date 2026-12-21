@@ -68,6 +68,17 @@ func TestIntegrationSandboxFilesystemRulesRealCLI(t *testing.T) {
 	sandbox := got.Effective.Sandbox
 	require.NotNil(t, sandbox, "effective: %s", raw)
 	assert.Equal(t, SettingsSandboxLimitsAll, sandbox.Limits)
+
+	// The CLI echoes unknown sandbox keys, so a misnamed tag would decode
+	// back into Limits too; check the wire key itself.
+	var wire struct {
+		Effective struct {
+			Sandbox map[string]json.RawMessage `json:"sandbox"`
+		} `json:"effective"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &wire))
+	assert.JSONEq(t, `"all"`, string(wire.Effective.Sandbox["limits"]),
+		"effective: %s", raw)
 	fs := sandbox.Filesystem
 	require.NotNil(t, fs, "effective: %s", raw)
 	assert.Subset(t, fs.AllowWrite, []string{"/tmp/out", "/tmp/a", "/tmp/b"},
