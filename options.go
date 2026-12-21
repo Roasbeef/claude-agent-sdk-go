@@ -730,8 +730,9 @@ type Settings struct {
 	// the new one once the new marketplace is registered from the source
 	// managed settings declare in extraKnownMarketplaces (or is an official
 	// one), is allowed, and lists the plugin. Set the new id in managed
-	// enabledPlugins too, redirect a plugin together with its dependencies,
-	// and write the final id: an entry whose target is itself redirected is
+	// enabledPlugins too, redirect a plugin together with its dependencies
+	// and the plugins that depend on it (a dependent left on the old id
+	// fails to load), and write the final id: an entry whose target is itself redirected is
 	// ignored. Ids in managed prependPlugins or appendPlugins are not
 	// redirected. Honored only from managed settings; ignored in user,
 	// project and local settings and in --managed-settings (sdk.d.ts

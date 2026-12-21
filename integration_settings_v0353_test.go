@@ -45,10 +45,11 @@ func getEffectiveSettings(t *testing.T, opts ...Option) (Settings, []byte) {
 // TestIntegrationSettingsV0_3_353RealCLI sends pluginRedirects and
 // inferenceIdpOidc through --settings. Both are managed-only, so effective
 // settings drop them, and inline --managed-settings filters them as
-// non-restrictive. What get_settings does show is the flagSettings source as
-// sent, which proves the CLI starts on them and took the shapes (an object of
-// strings, an open object). It echoes unknown keys there too, so the JSON
-// tags themselves are pinned by unit test against the d.ts.
+// non-restrictive. What get_settings does show is the flagSettings source.
+// The CLI drops a pluginRedirects there that isn't an object of strings, but
+// echoes inferenceIdpOidc and unknown keys whatever their shape, so the JSON
+// tags themselves are pinned by unit test against the d.ts. Older CLIs kept
+// both keys in effective; 2.1.353 holding them out is checked too.
 func TestIntegrationSettingsV0_3_353RealCLI(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfCLIOlderThan(t, "2.1.353")
@@ -57,12 +58,16 @@ func TestIntegrationSettingsV0_3_353RealCLI(t *testing.T) {
 	idp := map[string]interface{}{
 		"clientId": "claude-code", "issuer": "https://idp.example",
 	}
-	_, raw := getEffectiveSettings(t, append(isolatedClientOptions(t),
+	effective, raw := getEffectiveSettings(t, append(isolatedClientOptions(t),
 		WithSettings(Settings{
 			PluginRedirects:  redirects,
 			InferenceIdpOidc: idp,
 		}),
 	)...)
+	assert.Nil(t, effective.PluginRedirects,
+		"managed-only, so it must not reach effective: %s", raw)
+	assert.Nil(t, effective.InferenceIdpOidc,
+		"managed-only, so it must not reach effective: %s", raw)
 
 	var reply struct {
 		Sources []struct {
