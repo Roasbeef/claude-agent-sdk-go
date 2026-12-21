@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -8290,4 +8291,113 @@ func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
 	require.NotNil(t, sandbox.Credentials)
 	assert.Equal(t, SettingsSandboxCredentialsPresetNone,
 		sandbox.Credentials.Preset)
+}
+
+// TestIntegrationSandboxNetworkRulesRealCLI sends the v0.3.353 sandbox network
+// fields through --settings and reads them back from get_settings. Off macOS
+// the CLI keeps only whole-domain deny rules, folded into deniedDomains, and
+// drops the rest. It never fails a session over a rule it can't read: it
+// widens such a deny rule to the whole domain, which then folds too. So a
+// narrow deny using every rule key must stay out of deniedDomains, and that
+// is what checks the encoding of those keys.
+func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
+	skipIfNoToken(t)
+	skipIfCLIOlderThan(t, "2.1.353")
+
+	onlyWhereNeeded := true
+	opts := append(isolatedClientOptions(t),
+		WithSettings(Settings{
+			Sandbox: &SettingsSandbox{
+				Network: &SettingsSandboxNetwork{
+					Covers: SettingsSandboxNetworkCoversCommands,
+					Allow: []SettingsSandboxNetworkRule{{
+						Domain: []string{"api.example.com"},
+						Access: SettingsSandboxNetworkAccessRead,
+						Path:   []string{"/v1/**"},
+					}},
+					Ask: []SettingsSandboxNetworkRule{{
+						Domain:   []string{"github.com"},
+						Access:   SettingsSandboxNetworkAccessWrite,
+						Reason:   "Pushes change shared state.",
+						YesLasts: SettingsSandboxNetworkYesLastsRequest,
+						Unless: []SettingsSandboxNetworkException{{
+							Path:      []string{"/graphql"},
+							Mutations: []string{},
+						}},
+					}},
+					Deny: []SettingsSandboxNetworkRule{
+						{Domain: []string{"evil.test"}},
+						{
+							Domain:   []string{"narrow.test", "narrow2.test"},
+							Access:   SettingsSandboxNetworkAccessWrite,
+							Path:     []string{"/x"},
+							When:     "request_method == 'POST'",
+							Reason:   "Writes change shared state.",
+							YesLasts: SettingsSandboxNetworkYesLastsRequest,
+							Unless: []SettingsSandboxNetworkException{{
+								Domain:    []string{"narrow.test"},
+								Path:      []string{"/health"},
+								Mutations: []string{},
+							}},
+						},
+					},
+					TrustGitOverSSH: []string{"github.com:22"},
+					AllowLocalPorts: []int{5432},
+					TLSTerminate: &SettingsSandboxTLSTerminate{
+						ExcludeDomains:   []string{"pinned.example"},
+						OnlyWhereNeeded:  &onlyWhereNeeded,
+						ExtraCACertPaths: []string{"/etc/ssl/corp.pem"},
+					},
+				},
+			},
+		}),
+	)
+	client, err := NewClient(opts...)
+	require.NoError(t, err)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	stream, err := client.Stream(ctx)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	resp, err := stream.sendSDKControlRequest(ctx, SDKControlRequestBody{
+		Subtype: "get_settings",
+	})
+	require.NoError(t, err)
+
+	raw, err := json.Marshal(resp.Response.Response)
+	require.NoError(t, err)
+	var got struct {
+		Effective Settings `json:"effective"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &got), "effective: %s", raw)
+
+	require.NotNil(t, got.Effective.Sandbox, "effective: %s", raw)
+	nw := got.Effective.Sandbox.Network
+	require.NotNil(t, nw, "effective: %s", raw)
+
+	assert.Equal(t, SettingsSandboxNetworkCoversCommands, nw.Covers)
+	if runtime.GOOS == "darwin" {
+		assert.NotEmpty(t, nw.Allow, "effective: %s", raw)
+		assert.NotEmpty(t, nw.Ask, "effective: %s", raw)
+	}
+	denied := append([]string(nil), nw.DeniedDomains...)
+	for _, rule := range nw.Deny {
+		denied = append(denied, rule.Domain...)
+	}
+	assert.Contains(t, denied, "evil.test", "effective: %s", raw)
+	if runtime.GOOS != "darwin" {
+		assert.NotContains(t, denied, "narrow.test",
+			"the CLI could not read the narrow deny rule: %s", raw)
+	}
+	assert.Equal(t, []string{"github.com:22"}, nw.TrustGitOverSSH)
+	assert.Equal(t, []int{5432}, nw.AllowLocalPorts)
+	require.NotNil(t, nw.TLSTerminate)
+	assert.Equal(t, []string{"pinned.example"}, nw.TLSTerminate.ExcludeDomains)
+	require.NotNil(t, nw.TLSTerminate.OnlyWhereNeeded)
+	assert.True(t, *nw.TLSTerminate.OnlyWhereNeeded)
+	assert.Equal(t, []string{"/etc/ssl/corp.pem"}, nw.TLSTerminate.ExtraCACertPaths)
 }

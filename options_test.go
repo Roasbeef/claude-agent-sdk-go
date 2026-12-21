@@ -3074,3 +3074,146 @@ func TestSettingsParityV0_3_330(t *testing.T) {
 		assert.NotContains(t, string(empty), key)
 	}
 }
+
+func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
+	t.Run("rules encode the object form", func(t *testing.T) {
+		onlyWhereNeeded := true
+		in := SettingsSandboxNetwork{
+			Covers: SettingsSandboxNetworkCoversEverything,
+			Allow: []SettingsSandboxNetworkRule{
+				{Domain: []string{"example.com"}},
+				{
+					Domain: []string{"api.example.com", "cdn.example.com"},
+					Access: SettingsSandboxNetworkAccessRead,
+					Path:   []string{"/v1/**"},
+				},
+			},
+			Ask: []SettingsSandboxNetworkRule{{
+				Domain:   []string{"github.com"},
+				Access:   SettingsSandboxNetworkAccessWrite,
+				When:     "request_path.matches('^/repos/')",
+				Reason:   "Pushes change shared state.",
+				YesLasts: SettingsSandboxNetworkYesLastsRequest,
+				Unless: []SettingsSandboxNetworkException{
+					{Path: []string{"/graphql"}, Mutations: []string{}},
+					{Domain: []string{"github.com"}, Path: []string{"/a", "/b"}},
+				},
+			}},
+			Deny:            []SettingsSandboxNetworkRule{{Domain: []string{"*.evil"}}},
+			TrustGitOverSSH: []string{"github.com:22"},
+			AllowLocalPorts: []int{5432, 6379},
+			TLSTerminate: &SettingsSandboxTLSTerminate{
+				ExcludeDomains:   []string{"pinned.example"},
+				OnlyWhereNeeded:  &onlyWhereNeeded,
+				ExtraCACertPaths: []string{"/etc/ca/corp.pem"},
+			},
+		}
+		data, err := json.Marshal(in)
+		require.NoError(t, err)
+
+		var got map[string]interface{}
+		require.NoError(t, json.Unmarshal(data, &got))
+		assert.Equal(t, "everything", got["covers"])
+		assert.Equal(t, []interface{}{"github.com:22"}, got["trustGitOverSsh"])
+		assert.Equal(t, []interface{}{5432.0, 6379.0}, got["allowLocalPorts"])
+
+		allow := got["allow"].([]interface{})
+		assert.Equal(t, map[string]interface{}{"domain": "example.com"}, allow[0])
+		assert.Equal(t, map[string]interface{}{
+			"domain": []interface{}{"api.example.com", "cdn.example.com"},
+			"access": "read",
+			"path":   "/v1/**",
+		}, allow[1])
+
+		ask := got["ask"].([]interface{})[0].(map[string]interface{})
+		assert.Equal(t, "request", ask["yesLasts"])
+		assert.Equal(t, "write", ask["access"])
+		assert.Equal(t, "request_path.matches('^/repos/')", ask["when"])
+		assert.Equal(t, "Pushes change shared state.", ask["reason"])
+		unless := ask["unless"].([]interface{})
+		assert.Equal(t, map[string]interface{}{
+			"path": "/graphql", "mutations": []interface{}{},
+		}, unless[0], "an empty mutations list means queries only and must stay on the wire")
+		assert.Equal(t, map[string]interface{}{
+			"domain": "github.com", "path": []interface{}{"/a", "/b"},
+		}, unless[1])
+
+		tls := got["tlsTerminate"].(map[string]interface{})
+		assert.Equal(t, true, tls["onlyWhereNeeded"])
+		assert.Equal(t, []interface{}{"pinned.example"}, tls["excludeDomains"])
+		assert.Equal(t, []interface{}{"/etc/ca/corp.pem"}, tls["extraCaCertPaths"])
+
+		var out SettingsSandboxNetwork
+		require.NoError(t, json.Unmarshal(data, &out))
+		assert.Equal(t, in, out)
+	})
+
+	t.Run("bare strings decode", func(t *testing.T) {
+		var out SettingsSandboxNetwork
+		require.NoError(t, json.Unmarshal([]byte(`{
+			"allow": ["example.com"],
+			"deny": [{"domain": "x.test", "unless": ["/health"]}]
+		}`), &out))
+		assert.Equal(t, []SettingsSandboxNetworkRule{{Domain: []string{"example.com"}}}, out.Allow)
+		require.Len(t, out.Deny, 1)
+		assert.Equal(t, []string{"x.test"}, out.Deny[0].Domain)
+		assert.Equal(t, []SettingsSandboxNetworkException{{Path: []string{"/health"}}},
+			out.Deny[0].Unless)
+		assert.Nil(t, out.Deny[0].Unless[0].Mutations)
+	})
+
+	t.Run("malformed entries are errors, not zero rules", func(t *testing.T) {
+		for _, in := range []string{
+			`{"allow": [42]}`,
+			// A zeroed rule would re-encode as one on every host, and a
+			// zeroed exception as {}, which exempts every request.
+			`{"deny": [null]}`,
+			`{"deny": [{"domain": "x.test", "unless": [null]}]}`,
+		} {
+			var out SettingsSandboxNetwork
+			assert.Error(t, json.Unmarshal([]byte(in), &out), in)
+		}
+
+		var out SettingsSandboxNetwork
+		err := json.Unmarshal([]byte(`{"allow": [{"domain": "x.test", "path": 5}]}`), &out)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "decode sandbox network rule",
+			"an object's own field error should come through")
+	})
+
+	t.Run("null domain and path decode to nil", func(t *testing.T) {
+		var out SettingsSandboxNetworkRule
+		require.NoError(t, json.Unmarshal(
+			[]byte(`{"domain": "x.test", "path": null}`), &out))
+		assert.Nil(t, out.Path)
+	})
+
+	t.Run("a rule without a domain does not encode", func(t *testing.T) {
+		_, err := json.Marshal(SettingsSandboxNetwork{
+			Deny: []SettingsSandboxNetworkRule{{Path: []string{"/x"}}},
+		})
+		assert.Error(t, err)
+	})
+
+	t.Run("an empty exception does not encode", func(t *testing.T) {
+		_, err := json.Marshal(SettingsSandboxNetworkRule{
+			Domain: []string{"x.test"},
+			Unless: []SettingsSandboxNetworkException{{}},
+		})
+		assert.Error(t, err)
+
+		// An empty Mutations list is a real exception: queries only.
+		_, err = json.Marshal(SettingsSandboxNetworkException{
+			Mutations: []string{},
+		})
+		assert.NoError(t, err)
+	})
+
+	t.Run("new fields omit when unset", func(t *testing.T) {
+		data, err := json.Marshal(SettingsSandboxNetwork{
+			TLSTerminate: &SettingsSandboxTLSTerminate{},
+		})
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"tlsTerminate":{}}`, string(data))
+	})
+}
