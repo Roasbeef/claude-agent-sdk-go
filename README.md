@@ -12,7 +12,7 @@ stdin/stdout, giving you access to Claude's tool use, extended thinking,
 session management, and hook system.
 
 This repository tracks the official TypeScript Agent SDK surface through the
-v0.3.353 catchup work, using Go idioms where the API shape differs.
+v0.3.358 catchup work, using Go idioms where the API shape differs.
 
 ```mermaid
 flowchart TB
@@ -1413,6 +1413,32 @@ Not ported in v0.3.353:
   churn.
 - A live test for `UsageLimit`: an API-key CLI against a local 429 with
   the unified rate-limit headers retries without emitting `api_retry`.
+
+The v0.3.358 catchup (0.3.354 through 0.3.358) added:
+
+- `SettingsSandboxNetworkRule.YesCovers`: on an ask rule narrowed by
+  access or path, the paths a yes on the prompt covers, so `"/buckets/*"`
+  asks once per bucket rather than once per URL. A CLI older than 2.1.358
+  widens a rule carrying it to the whole domain.
+- `SettingsSandboxFilesystem.Ask`: paths closed to sandboxed commands until
+  allowed on a prompt, with ask-only `Reason` and `YesLasts`
+  (`SettingsSandboxFilesystemYesLastsSession`) on
+  `SettingsSandboxFilesystemRule`. The CLI folds them into `denyRead` /
+  `denyWrite` until a prompt opens them.
+
+PRs in this cycle (squash-merged): #381 network rule `yesCovers`, #382
+filesystem ask rules, plus this docs refresh.
+
+Not ported in v0.3.358:
+
+- The new `@alpha` helpers: `copyTranscriptForFork` /
+  `copySubagentsForFork`, `readUsageStats`, and `loadRemoteControlHost`
+  with its sessions watch and environment calls. They run in-process
+  against local transcripts or the Remote Control service; no CLI wire
+  change.
+- `forkSession`'s new handling of `/compact`'s output id (the Go
+  `ForkSession` cuts at the uuid as given), and `sdk-tools.d.ts` churn
+  (Grep `stoppedByMessage`, ScheduleWakeup `outsideLoop`).
 
 ### Porting from the TypeScript SDK - Go-side differences
 
