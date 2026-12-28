@@ -95,8 +95,8 @@ func TestIntegrationSandboxFilesystemRulesRealCLI(t *testing.T) {
 // get_settings. The CLI keeps an ask path closed until a prompt opens it, so
 // it folds the rule into the deny lists, a write-only one into denyWrite
 // alone. It also hands back the rules it read, one per path, with every key
-// it understood; a rule it can't read loses its keys and closes the path to
-// reads too. So the readback and the folds together check every ask key.
+// it understood; a rule it can't read loses its keys or its entry and closes
+// the path to reads too. So the readback and the folds together check every ask key.
 func TestIntegrationSandboxFilesystemAskRealCLI(t *testing.T) {
 	skipIfCLIOlderThan(t, "2.1.358")
 

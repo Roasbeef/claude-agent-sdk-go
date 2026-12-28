@@ -2421,10 +2421,11 @@ const (
 	SettingsSandboxLimitsNetwork SettingsSandboxLimits = "network"
 )
 
-// SettingsSandboxFilesystemAccess narrows a filesystem deny rule.
+// SettingsSandboxFilesystemAccess narrows a filesystem deny or ask rule.
 type SettingsSandboxFilesystemAccess string
 
-// SettingsSandboxFilesystemAccessWrite makes a deny rule leave reads alone.
+// SettingsSandboxFilesystemAccessWrite makes a deny or ask rule leave reads
+// alone.
 const SettingsSandboxFilesystemAccessWrite SettingsSandboxFilesystemAccess = "write"
 
 // SettingsSandboxFilesystemYesLasts says how long a yes on a filesystem ask
@@ -2436,12 +2437,14 @@ type SettingsSandboxFilesystemYesLasts string
 const SettingsSandboxFilesystemYesLastsSession SettingsSandboxFilesystemYesLasts = "session"
 
 // SettingsSandboxFilesystemRule is one sandbox.filesystem allow, ask or deny
-// entry: a bare path or {"path": …, "access": …} on the wire. This type
-// always encodes the object form and decodes either, a bare string becoming
-// Path alone.
+// entry: a bare path or {"path": …, "access": …, "reason": …, "yesLasts": …}
+// on the wire. This type always encodes the object form and decodes either,
+// a bare string becoming Path alone.
 //
 // The CLI checks rule objects strictly: it silently drops an allow rule
-// carrying Access, and widens a deny rule it can't read to a full deny.
+// carrying Access, Reason or YesLasts, and widens a deny or ask rule it can't
+// read to a full deny, so Reason or YesLasts on a write-only deny also closes
+// reads.
 type SettingsSandboxFilesystemRule struct {
 	// Path is one path or several. Required: the CLI throws away the whole
 	// sandbox block over a rule with no path, every other deny with it, so
