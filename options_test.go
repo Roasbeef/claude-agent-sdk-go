@@ -3304,4 +3304,39 @@ func TestSettingsSandboxFilesystemRulesJSON(t *testing.T) {
 		})
 		assert.Error(t, err)
 	})
+
+	t.Run("ask rules", func(t *testing.T) {
+		in := SettingsSandboxFilesystem{
+			Ask: []SettingsSandboxFilesystemRule{
+				{Path: []string{"~/.ssh"}},
+				{
+					Path:     []string{"/srv/a", "/srv/b"},
+					Access:   SettingsSandboxFilesystemAccessWrite,
+					Reason:   "Deploys read from here.",
+					YesLasts: SettingsSandboxFilesystemYesLastsSession,
+				},
+			},
+		}
+		data, err := json.Marshal(in)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"ask": [
+			{"path": "~/.ssh"},
+			{
+				"path": ["/srv/a", "/srv/b"],
+				"access": "write",
+				"reason": "Deploys read from here.",
+				"yesLasts": "session"
+			}
+		]}`, string(data))
+
+		var out SettingsSandboxFilesystem
+		require.NoError(t, json.Unmarshal(data, &out))
+		assert.Equal(t, in, out)
+
+		require.NoError(t, json.Unmarshal(
+			[]byte(`{"ask": ["/x"]}`), &out))
+		assert.Equal(t, []SettingsSandboxFilesystemRule{
+			{Path: []string{"/x"}},
+		}, out.Ask)
+	})
 }

@@ -2336,6 +2336,14 @@ type SettingsSandboxFilesystem struct {
 	// except that on Linux nothing writable inside such a path can be read
 	// either (sdk.d.ts v0.3.353 L10523).
 	Deny []SettingsSandboxFilesystemRule `json:"deny,omitempty"`
+	// Ask lists paths that stay closed to sandboxed commands until allowed
+	// on a prompt, which comes after a command failed on the path and its
+	// words or its error name it. On Windows, or where nobody can be asked,
+	// the path stays closed. A yes opens the path for reading and writing,
+	// but one to a project's entry lasts the session and opens no more than
+	// would be open without the entry. A deny beats an ask, and an ask beats
+	// an allow (sdk.d.ts v0.3.358 L10811).
+	Ask []SettingsSandboxFilesystemRule `json:"ask,omitempty"`
 	// Disabled (macOS and Linux/WSL only), when true, skips filesystem
 	// isolation entirely while keeping network and seccomp isolation — sandboxed
 	// commands get unrestricted host filesystem access; egress stays confined to
@@ -2419,7 +2427,15 @@ type SettingsSandboxFilesystemAccess string
 // SettingsSandboxFilesystemAccessWrite makes a deny rule leave reads alone.
 const SettingsSandboxFilesystemAccessWrite SettingsSandboxFilesystemAccess = "write"
 
-// SettingsSandboxFilesystemRule is one sandbox.filesystem allow or deny
+// SettingsSandboxFilesystemYesLasts says how long a yes on a filesystem ask
+// rule's prompt lasts.
+type SettingsSandboxFilesystemYesLasts string
+
+// SettingsSandboxFilesystemYesLastsSession makes a yes cover the session. A
+// yes is never saved.
+const SettingsSandboxFilesystemYesLastsSession SettingsSandboxFilesystemYesLasts = "session"
+
+// SettingsSandboxFilesystemRule is one sandbox.filesystem allow, ask or deny
 // entry: a bare path or {"path": …, "access": …} on the wire. This type
 // always encodes the object form and decodes either, a bare string becoming
 // Path alone.
@@ -2431,9 +2447,14 @@ type SettingsSandboxFilesystemRule struct {
 	// sandbox block over a rule with no path, every other deny with it, so
 	// MarshalJSON refuses one.
 	Path []string `json:"-"`
-	// Access "write" on a deny rule leaves reads alone. Not valid on allow
-	// rules, which have no access.
+	// Access "write" on a deny or ask rule leaves reads alone. Not valid on
+	// allow rules, which have no access.
 	Access SettingsSandboxFilesystemAccess `json:"access,omitempty"`
+	// Reason says why, for the prompt. Not shown from a project's settings.
+	// Ask rules only.
+	Reason string `json:"reason,omitempty"`
+	// YesLasts is how long a yes on the prompt lasts. Ask rules only.
+	YesLasts SettingsSandboxFilesystemYesLasts `json:"yesLasts,omitempty"`
 }
 
 // MarshalJSON emits the object form of a filesystem rule.
