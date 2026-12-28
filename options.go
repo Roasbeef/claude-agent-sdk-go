@@ -2523,8 +2523,9 @@ const (
 // The CLI checks rule objects strictly and does not reject a session over
 // one it can't read: it disables such an allow rule and widens such an ask
 // or deny rule to the whole domain. So a field set on the wrong kind of rule
-// (Unless, Reason or YesLasts on an allow rule, AccessRead on a deny rule)
-// changes what the rule does rather than failing.
+// (Unless, Reason, YesLasts or YesCovers on an allow rule, AccessRead on a
+// deny rule) changes what the rule does rather than failing. So does a key
+// the CLI is too old to know.
 type SettingsSandboxNetworkRule struct {
 	// Domain is one domain or several, each written as in AllowedDomains. In
 	// ask and deny rules a * can stand anywhere. Required: MarshalJSON
@@ -2549,6 +2550,15 @@ type SettingsSandboxNetworkRule struct {
 	Reason string `json:"reason,omitempty"`
 	// YesLasts is how long a yes on the prompt lasts. Ask rules only.
 	YesLasts SettingsSandboxNetworkYesLasts `json:"yesLasts,omitempty"`
+	// YesCovers widens a yes on an ask rule with Access or Path: it covers
+	// every HTTPS request with the same host and method under one of these
+	// paths, with any query. A * alone stands for the one segment asked
+	// about, so "/buckets/*" asks once per bucket, and the longest match
+	// counts. Each path starts with /. Ignored where another rule also asks,
+	// with YesLasts "request", or with Mutations. Empty covers the one URL,
+	// query included. A CLI older than 2.1.358 widens a rule carrying it to
+	// the whole domain (sdk.d.ts v0.3.358 L10663).
+	YesCovers []string `json:"-"`
 }
 
 // MarshalJSON emits the object form of a network rule.
@@ -2558,10 +2568,11 @@ func (r SettingsSandboxNetworkRule) MarshalJSON() ([]byte, error) {
 	}
 	type alias SettingsSandboxNetworkRule
 	return json.Marshal(struct {
-		Domain sandboxStringOrList `json:"domain"`
-		Path   sandboxStringOrList `json:"path,omitempty"`
+		Domain    sandboxStringOrList `json:"domain"`
+		Path      sandboxStringOrList `json:"path,omitempty"`
+		YesCovers sandboxStringOrList `json:"yesCovers,omitempty"`
 		alias
-	}{r.Domain, r.Path, alias(r)})
+	}{r.Domain, r.Path, r.YesCovers, alias(r)})
 }
 
 // UnmarshalJSON decodes a network rule given as a bare domain or an object.
@@ -2578,15 +2589,16 @@ func (r *SettingsSandboxNetworkRule) UnmarshalJSON(data []byte) error {
 	case len(data) > 0 && data[0] == '{':
 		type alias SettingsSandboxNetworkRule
 		var obj struct {
-			Domain sandboxStringOrList `json:"domain"`
-			Path   sandboxStringOrList `json:"path"`
+			Domain    sandboxStringOrList `json:"domain"`
+			Path      sandboxStringOrList `json:"path"`
+			YesCovers sandboxStringOrList `json:"yesCovers"`
 			alias
 		}
 		if err := json.Unmarshal(data, &obj); err != nil {
 			return fmt.Errorf("decode sandbox network rule: %w", err)
 		}
 		*r = SettingsSandboxNetworkRule(obj.alias)
-		r.Domain, r.Path = obj.Domain, obj.Path
+		r.Domain, r.Path, r.YesCovers = obj.Domain, obj.Path, obj.YesCovers
 		return nil
 	}
 
