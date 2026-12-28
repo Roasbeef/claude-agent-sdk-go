@@ -1117,7 +1117,11 @@ type Settings struct {
 	DisableDeepLinkRegistration string `json:"disableDeepLinkRegistration,omitempty"`
 	// DefaultView controls the default transcript view. Mirrors sdk.d.ts v0.3.150 L5431.
 	DefaultView string `json:"defaultView,omitempty"`
-	// EnforceAvailableModels restricts model selection to AvailableModels. Mirrors sdk.d.ts v0.3.177 L4608.
+	// EnforceAvailableModels restricts model selection to AvailableModels,
+	// the Default selection included: a default outside the list resolves
+	// to the model it replaced as default if that is allowed, else to the
+	// first allowed entry. No effect with AvailableModels unset or empty
+	// (sdk.d.ts v0.3.358 L8674).
 	EnforceAvailableModels *bool `json:"enforceAvailableModels,omitempty"`
 	// AvailableModelsMatch picks how AvailableModels entries match model
 	// IDs. Prefix (the default) lets an entry also allow any ID extending it,
@@ -4103,6 +4107,11 @@ type SessionCronSummary struct {
 }
 
 // StopInput contains data for Stop hooks.
+//
+// LastAssistantMessage is the text of the last assistant message before
+// stopping. With an output schema and a main agent whose tools leave out
+// StructuredOutput, its first line can be the JSON answer (sdk.d.ts v0.3.358
+// L11773).
 type StopInput struct {
 	BaseHookInput
 	StopHookActive       bool                    `json:"stop_hook_active"`
@@ -4121,6 +4130,10 @@ func (i StopInput) Base() BaseHookInput { return i.BaseHookInput }
 //
 // AgentID and AgentType live on the embedded BaseHookInput (TS treats them as
 // base hook fields) — read them via i.Base() or i.BaseHookInput.AgentID.
+//
+// LastAssistantMessage is the text of the subagent's last assistant message,
+// or, if it ended by reporting through the SubagentHandback tool, that report
+// (sdk.d.ts v0.3.358 L11814).
 type SubagentStopInput struct {
 	BaseHookInput
 	AgentName            string                  `json:"agent_name"`

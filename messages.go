@@ -2264,8 +2264,8 @@ type TaskStartedMessage struct {
 	Ambient *bool `json:"ambient,omitempty"`
 	// IsBackgrounded reports whether the task was registered in the
 	// background (true) or in the foreground with the spawning tool call
-	// blocking on it (false). A resumed subagent is always registered in the
-	// background. A later move to the background does not restate this field
+	// blocking on it (false). A resumed subagent is usually registered in
+	// the background (always, before v0.3.358). A later move to the background does not restate this field
 	// — it arrives as TaskUpdatePatch.IsBackgrounded on a task_updated
 	// message. Set for local_agent and local_bash tasks; nil elsewhere and on
 	// CLIs that predate the field (sdk.d.ts v0.3.241 L4883).

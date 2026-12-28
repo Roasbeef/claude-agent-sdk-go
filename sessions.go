@@ -100,8 +100,9 @@ type ForkSessionOptions struct {
 	// UpToMessageID cuts the copy at the message with this uuid, inclusive.
 	// The TS SDK also treats compaction ids specially as of v0.3.325 (a
 	// summary's id leaves out the messages kept after it, a compact_boundary
-	// id ends before the boundary); this port cuts at the uuid as given
-	// (sdk.d.ts v0.3.325 L909).
+	// id ends before the boundary, and as of v0.3.358 the id of /compact's
+	// output also keeps the skills and goal the compaction restored); this
+	// port cuts at the uuid as given (sdk.d.ts v0.3.358 L1066).
 	UpToMessageID string
 	Title         string
 }
