@@ -2499,8 +2499,9 @@ const (
 // The CLI checks rule objects strictly and does not reject a session over
 // one it can't read: it disables such an allow rule and widens such an ask
 // or deny rule to the whole domain. So a field set on the wrong kind of rule
-// (Unless, Reason or YesLasts on an allow rule, AccessRead on a deny rule)
-// changes what the rule does rather than failing.
+// (Unless, Reason, YesLasts or YesCovers on an allow rule, AccessRead on a
+// deny rule) changes what the rule does rather than failing. So does a key
+// the CLI is too old to know.
 type SettingsSandboxNetworkRule struct {
 	// Domain is one domain or several, each written as in AllowedDomains. In
 	// ask and deny rules a * can stand anywhere. Required: MarshalJSON
@@ -2529,9 +2530,10 @@ type SettingsSandboxNetworkRule struct {
 	// every HTTPS request with the same host and method under one of these
 	// paths, with any query. A * alone stands for the one segment asked
 	// about, so "/buckets/*" asks once per bucket, and the longest match
-	// counts. Ignored where another rule also asks, with YesLasts "request",
-	// or with Mutations. Empty covers the one URL, query included (sdk.d.ts
-	// v0.3.358 L10663).
+	// counts. Each path starts with /. Ignored where another rule also asks,
+	// with YesLasts "request", or with Mutations. Empty covers the one URL,
+	// query included. A CLI older than 2.1.358 widens a rule carrying it to
+	// the whole domain (sdk.d.ts v0.3.358 L10663).
 	YesCovers []string `json:"-"`
 }
 

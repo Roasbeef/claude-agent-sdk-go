@@ -8323,10 +8323,10 @@ func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
 // TestIntegrationSandboxNetworkRulesRealCLI sends the v0.3.353 sandbox network
 // fields, and v0.3.358's yesCovers, through --settings and reads them back
 // from get_settings. Off macOS the CLI keeps only whole-domain deny rules,
-// folded into deniedDomains, and drops the rest. It never fails a session over a rule it can't read: it
-// widens such a deny rule to the whole domain, which then folds too. So a
-// narrow deny using every rule key must stay out of deniedDomains, and that
-// is what checks the encoding of those keys.
+// folded into deniedDomains, and drops the rest. It never fails a session
+// over a rule it can't read: it widens such a deny rule to the whole domain,
+// which then folds too. So a narrow deny using every rule key must stay out
+// of deniedDomains, and that is what checks the encoding of those keys.
 func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfCLIOlderThan(t, "2.1.353")
