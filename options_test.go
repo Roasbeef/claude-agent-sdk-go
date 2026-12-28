@@ -3089,11 +3089,12 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 				},
 			},
 			Ask: []SettingsSandboxNetworkRule{{
-				Domain:   []string{"github.com"},
-				Access:   SettingsSandboxNetworkAccessWrite,
-				When:     "request_path.matches('^/repos/')",
-				Reason:   "Pushes change shared state.",
-				YesLasts: SettingsSandboxNetworkYesLastsRequest,
+				Domain:    []string{"github.com"},
+				Access:    SettingsSandboxNetworkAccessWrite,
+				When:      "request_path.matches('^/repos/')",
+				Reason:    "Pushes change shared state.",
+				YesLasts:  SettingsSandboxNetworkYesLastsRequest,
+				YesCovers: []string{"/repos/*"},
 				Unless: []SettingsSandboxNetworkException{
 					{Path: []string{"/graphql"}, Mutations: []string{}},
 					{Domain: []string{"github.com"}, Path: []string{"/a", "/b"}},
@@ -3127,6 +3128,7 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 
 		ask := got["ask"].([]interface{})[0].(map[string]interface{})
 		assert.Equal(t, "request", ask["yesLasts"])
+		assert.Equal(t, "/repos/*", ask["yesCovers"])
 		assert.Equal(t, "write", ask["access"])
 		assert.Equal(t, "request_path.matches('^/repos/')", ask["when"])
 		assert.Equal(t, "Pushes change shared state.", ask["reason"])
@@ -3179,6 +3181,31 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "decode sandbox network rule",
 			"an object's own field error should come through")
+	})
+
+	t.Run("yesCovers takes one path or several", func(t *testing.T) {
+		data, err := json.Marshal(SettingsSandboxNetworkRule{
+			Domain:    []string{"s3.example.com"},
+			Path:      []string{"/buckets/**"},
+			YesCovers: []string{"/buckets/*", "/objects/*"},
+		})
+		require.NoError(t, err)
+		assert.JSONEq(t, `{
+			"domain": "s3.example.com",
+			"path": "/buckets/**",
+			"yesCovers": ["/buckets/*", "/objects/*"]
+		}`, string(data))
+
+		var out SettingsSandboxNetworkRule
+		require.NoError(t, json.Unmarshal(
+			[]byte(`{"domain": "x.test", "yesCovers": "/a/*"}`), &out))
+		assert.Equal(t, []string{"/a/*"}, out.YesCovers)
+
+		data, err = json.Marshal(SettingsSandboxNetworkRule{
+			Domain: []string{"x.test"},
+		})
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "yesCovers")
 	})
 
 	t.Run("null domain and path decode to nil", func(t *testing.T) {

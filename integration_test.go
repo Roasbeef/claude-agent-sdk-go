@@ -8321,15 +8321,34 @@ func TestIntegrationSettingsV0_3_346RealCLI(t *testing.T) {
 }
 
 // TestIntegrationSandboxNetworkRulesRealCLI sends the v0.3.353 sandbox network
-// fields through --settings and reads them back from get_settings. Off macOS
-// the CLI keeps only whole-domain deny rules, folded into deniedDomains, and
-// drops the rest. It never fails a session over a rule it can't read: it
+// fields, and v0.3.358's yesCovers, through --settings and reads them back
+// from get_settings. Off macOS the CLI keeps only whole-domain deny rules,
+// folded into deniedDomains, and drops the rest. It never fails a session over a rule it can't read: it
 // widens such a deny rule to the whole domain, which then folds too. So a
 // narrow deny using every rule key must stay out of deniedDomains, and that
 // is what checks the encoding of those keys.
 func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
 	skipIfNoToken(t)
 	skipIfCLIOlderThan(t, "2.1.353")
+
+	narrow := SettingsSandboxNetworkRule{
+		Domain:   []string{"narrow.test", "narrow2.test"},
+		Access:   SettingsSandboxNetworkAccessWrite,
+		Path:     []string{"/x"},
+		When:     "request_method == 'POST'",
+		Reason:   "Writes change shared state.",
+		YesLasts: SettingsSandboxNetworkYesLastsRequest,
+		Unless: []SettingsSandboxNetworkException{{
+			Domain:    []string{"narrow.test"},
+			Path:      []string{"/health"},
+			Mutations: []string{},
+		}},
+	}
+	// A CLI older than the key widens the rule over it, so only send it to
+	// one that knows it.
+	if compareDottedVersions(installedCLIVersion(t), "2.1.358") >= 0 {
+		narrow.YesCovers = []string{"/x/*"}
+	}
 
 	onlyWhereNeeded := true
 	opts := append(isolatedClientOptions(t),
@@ -8354,19 +8373,7 @@ func TestIntegrationSandboxNetworkRulesRealCLI(t *testing.T) {
 					}},
 					Deny: []SettingsSandboxNetworkRule{
 						{Domain: []string{"evil.test"}},
-						{
-							Domain:   []string{"narrow.test", "narrow2.test"},
-							Access:   SettingsSandboxNetworkAccessWrite,
-							Path:     []string{"/x"},
-							When:     "request_method == 'POST'",
-							Reason:   "Writes change shared state.",
-							YesLasts: SettingsSandboxNetworkYesLastsRequest,
-							Unless: []SettingsSandboxNetworkException{{
-								Domain:    []string{"narrow.test"},
-								Path:      []string{"/health"},
-								Mutations: []string{},
-							}},
-						},
+						narrow,
 					},
 					TrustGitOverSSH: []string{"github.com:22"},
 					AllowLocalPorts: []int{5432},

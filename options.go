@@ -2525,6 +2525,14 @@ type SettingsSandboxNetworkRule struct {
 	Reason string `json:"reason,omitempty"`
 	// YesLasts is how long a yes on the prompt lasts. Ask rules only.
 	YesLasts SettingsSandboxNetworkYesLasts `json:"yesLasts,omitempty"`
+	// YesCovers widens a yes on an ask rule with Access or Path: it covers
+	// every HTTPS request with the same host and method under one of these
+	// paths, with any query. A * alone stands for the one segment asked
+	// about, so "/buckets/*" asks once per bucket, and the longest match
+	// counts. Ignored where another rule also asks, with YesLasts "request",
+	// or with Mutations. Empty covers the one URL, query included (sdk.d.ts
+	// v0.3.358 L10663).
+	YesCovers []string `json:"-"`
 }
 
 // MarshalJSON emits the object form of a network rule.
@@ -2534,10 +2542,11 @@ func (r SettingsSandboxNetworkRule) MarshalJSON() ([]byte, error) {
 	}
 	type alias SettingsSandboxNetworkRule
 	return json.Marshal(struct {
-		Domain sandboxStringOrList `json:"domain"`
-		Path   sandboxStringOrList `json:"path,omitempty"`
+		Domain    sandboxStringOrList `json:"domain"`
+		Path      sandboxStringOrList `json:"path,omitempty"`
+		YesCovers sandboxStringOrList `json:"yesCovers,omitempty"`
 		alias
-	}{r.Domain, r.Path, alias(r)})
+	}{r.Domain, r.Path, r.YesCovers, alias(r)})
 }
 
 // UnmarshalJSON decodes a network rule given as a bare domain or an object.
@@ -2554,15 +2563,16 @@ func (r *SettingsSandboxNetworkRule) UnmarshalJSON(data []byte) error {
 	case len(data) > 0 && data[0] == '{':
 		type alias SettingsSandboxNetworkRule
 		var obj struct {
-			Domain sandboxStringOrList `json:"domain"`
-			Path   sandboxStringOrList `json:"path"`
+			Domain    sandboxStringOrList `json:"domain"`
+			Path      sandboxStringOrList `json:"path"`
+			YesCovers sandboxStringOrList `json:"yesCovers"`
 			alias
 		}
 		if err := json.Unmarshal(data, &obj); err != nil {
 			return fmt.Errorf("decode sandbox network rule: %w", err)
 		}
 		*r = SettingsSandboxNetworkRule(obj.alias)
-		r.Domain, r.Path = obj.Domain, obj.Path
+		r.Domain, r.Path, r.YesCovers = obj.Domain, obj.Path, obj.YesCovers
 		return nil
 	}
 
