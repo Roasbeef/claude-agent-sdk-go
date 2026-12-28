@@ -3093,7 +3093,7 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 				Access:    SettingsSandboxNetworkAccessWrite,
 				When:      "request_path.matches('^/repos/')",
 				Reason:    "Pushes change shared state.",
-				YesLasts:  SettingsSandboxNetworkYesLastsRequest,
+				YesLasts:  SettingsSandboxNetworkYesLastsSession,
 				YesCovers: []string{"/repos/*"},
 				Unless: []SettingsSandboxNetworkException{
 					{Path: []string{"/graphql"}, Mutations: []string{}},
@@ -3127,7 +3127,7 @@ func TestSettingsSandboxNetworkRulesJSON(t *testing.T) {
 		}, allow[1])
 
 		ask := got["ask"].([]interface{})[0].(map[string]interface{})
-		assert.Equal(t, "request", ask["yesLasts"])
+		assert.Equal(t, "session", ask["yesLasts"])
 		assert.Equal(t, "/repos/*", ask["yesCovers"])
 		assert.Equal(t, "write", ask["access"])
 		assert.Equal(t, "request_path.matches('^/repos/')", ask["when"])
